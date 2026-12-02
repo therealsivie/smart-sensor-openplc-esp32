@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+.venv/
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+*.nav
+*.snm
+*.vrb
+# log di prova generati dal client
+/prova*.csv
+/prova*.png
+/demo*.csv
+/demo*.png
+# build di OpenPLC Editor (sorgenti C++ e artefatti Arduino, rigenerati)
+/plc/openplc-project/*/build/
+# configurazione locale del dispositivo: contiene SSID e password del Wi-Fi in chiaro
+/plc/openplc-project/*/devices/configuration.json
