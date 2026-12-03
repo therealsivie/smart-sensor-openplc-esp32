@@ -1,0 +1,38 @@
+{
+  "deviceBoard": "ESP32 WROOM",
+  "communicationPort": "",
+  "runtimeIpAddress": "",
+  "vendorScreenData": {
+    "network": {
+      "enabled": true,
+      "interface": "Wi-Fi",
+      "wifi_ssid": "NOME_RETE",
+      "wifi_password": "PASSWORD_RETE",
+      "enable_dhcp": true
+    }
+  },
+  "vendorScreenDataByBoard": {
+    "ESP32 WROOM": {
+      "network": {
+        "enabled": true,
+        "interface": "Wi-Fi",
+        "wifi_ssid": "NOME_RETE",
+        "wifi_password": "PASSWORD_RETE",
+        "enable_dhcp": true
+      }
+    }
+  },
+  "persistentStorage": {
+    "enabled": false,
+    "path": "",
+    "flushSeconds": 5
+  },
+  "persistentStorageByBoard": {},
+  "selectedPlatformOptions": {},
+  "vppPackagePinsByBoard": {},
+  "targetDevice": {
+    "orchestratorId": "",
+    "deviceId": "",
+    "deviceName": ""
+  }
+}
