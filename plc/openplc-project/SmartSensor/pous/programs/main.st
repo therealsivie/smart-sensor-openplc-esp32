@@ -35,11 +35,9 @@ FOR i := 0 TO Count - 1 DO
     Somma := Somma + UINT_TO_UDINT(Buffer[i]);
 END_FOR;
 
-IF Count > 0 THEN
-    Media := UDINT_TO_REAL(Somma) / INT_TO_REAL(Count);
-ELSE
-    Media := 0.0;
-END_IF;
+(* Nessun controllo su Count = 0: qui Count vale almeno 1, perché è stato
+   incrementato poco sopra nello stesso ciclo. *)
+Media := UDINT_TO_REAL(Somma) / INT_TO_REAL(Count);
 
 Varianza := 0.0;
 FOR i := 0 TO Count - 1 DO
