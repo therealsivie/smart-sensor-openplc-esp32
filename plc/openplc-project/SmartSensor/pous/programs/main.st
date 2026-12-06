@@ -1,7 +1,7 @@
 PROGRAM main
 VAR
 	AI_Raw : uint AT %IW0; (* Ingresso ADC *)
-	Led_OUT : uint AT %QW0; (* ultimo valore *)
+	Led_OUT : uint AT %QW0; (* LED su GPIO25 (DAC1): mostra la media mobile *)
 	MB_Last : uint AT %QW1; (* ultimo valore *)
 	MB_Media : uint AT %QW2; (* media mobile *)
 	MB_DevStd : uint AT %QW3; (* deviazione standard *)
@@ -58,6 +58,10 @@ END_IF;
 MB_Last   := AI_Raw;
 MB_Media  := REAL_TO_UINT(Media);
 MB_DevStd := REAL_TO_UINT(DevStd);
-Led_OUT   := MB_Last;
+(* Il LED segue la media, non l'ultimo campione: a un gradino dell'ingresso la
+   luminosità cambia in circa 2 s (20 campioni x 100 ms), così l'effetto del
+   filtro si vede a occhio. Il LED è su GPIO25, cioè sul DAC (8 bit): si accende
+   solo oltre la sua soglia (circa 1,8 V), quindi è un'indicazione, non una misura. *)
+Led_OUT   := MB_Media;
 
 END_PROGRAM
