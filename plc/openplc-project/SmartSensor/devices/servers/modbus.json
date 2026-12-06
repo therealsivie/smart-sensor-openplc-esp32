@@ -11,8 +11,8 @@
     "slaveId": 1,
     "bufferMapping": {
       "holdingRegisters": {
-        "qwCount": 4,
-        "mwCount": 0,
+        "qwCount": 1,
+        "mwCount": 3,
         "mdCount": 0,
         "mlCount": 0
       },

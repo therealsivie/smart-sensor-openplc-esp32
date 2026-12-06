@@ -2,16 +2,16 @@ PROGRAM main
 VAR
 	AI_Raw : uint AT %IW0; (* Ingresso ADC *)
 	Led_OUT : uint AT %QW0; (* LED su GPIO25 (DAC1): mostra la media mobile *)
-	MB_Last : uint AT %QW1; (* ultimo valore *)
-	MB_Media : uint AT %QW2; (* media mobile *)
-	MB_DevStd : uint AT %QW3; (* deviazione standard *)
+	LastSample : uint AT %MW0; (* HR1: ultimo campione, prima del filtraggio *)
+	MeanValue : uint AT %MW1; (* HR2: media mobile sugli ultimi 20 campioni *)
+	StdDev : uint AT %MW2; (* HR3: deviazione standard sugli ultimi 20 campioni *)
 	Buffer : ARRAY[0..19] OF UINT; (* Buffer per media mobile *)
 	Index : int := 0;
 	Count : int := 0;
-	Somma : udint := 0;
-	Media : real;
-	Varianza : real;
-	DevStd : real;
+	Sum : udint := 0;
+	Mean : real;
+	Variance : real;
+	Sigma : real;
 	i : int;
 END_VAR
 
@@ -30,35 +30,40 @@ IF Count < 20 THEN
     Count := Count + 1;
 END_IF;
 
-Somma := 0;
+Sum := 0;
 FOR i := 0 TO Count - 1 DO
-    Somma := Somma + UINT_TO_UDINT(Buffer[i]);
+    Sum := Sum + UINT_TO_UDINT(Buffer[i]);
 END_FOR;
 
 (* Nessun controllo su Count = 0: qui Count vale almeno 1, perché è stato
    incrementato poco sopra nello stesso ciclo. *)
-Media := UDINT_TO_REAL(Somma) / INT_TO_REAL(Count);
+Mean := UDINT_TO_REAL(Sum) / INT_TO_REAL(Count);
 
-Varianza := 0.0;
+Variance := 0.0;
 FOR i := 0 TO Count - 1 DO
-    Varianza := Varianza + (UINT_TO_REAL(Buffer[i]) - Media) * 
-                           (UINT_TO_REAL(Buffer[i]) - Media);
+    Variance := Variance + (UINT_TO_REAL(Buffer[i]) - Mean) *
+                           (UINT_TO_REAL(Buffer[i]) - Mean);
 END_FOR;
 
 IF Count > 1 THEN
-    Varianza := Varianza / INT_TO_REAL(Count - 1);
-    DevStd := SQRT(Varianza);
+    Variance := Variance / INT_TO_REAL(Count - 1);
+    Sigma := SQRT(Variance);
 ELSE
-    DevStd := 0.0;
+    Sigma := 0.0;
 END_IF;
 
-MB_Last   := AI_Raw;
-MB_Media  := REAL_TO_UINT(Media);
-MB_DevStd := REAL_TO_UINT(DevStd);
+(* Registri Modbus TCP (slave 1, porta 502): holding register UINT nella scala
+   grezza dell'ADC, 0..65520 (12 bit x 16); la conversione in volt la fa il client.
+   I valori stanno in %MW, la memoria interna, perché non sono uscite fisiche.
+   Il server numera gli holding register prima con i %QW e poi con i %MW
+   (servers/modbus.json: qwCount = 1, mwCount = 3): HR0 è il LED, %MW0 è HR1. *)
+LastSample := AI_Raw;
+MeanValue  := REAL_TO_UINT(Mean);
+StdDev     := REAL_TO_UINT(Sigma);
 (* Il LED segue la media, non l'ultimo campione: a un gradino dell'ingresso la
    luminosità cambia in circa 2 s (20 campioni x 100 ms), così l'effetto del
    filtro si vede a occhio. Il LED è su GPIO25, cioè sul DAC (8 bit): si accende
    solo oltre la sua soglia (circa 1,8 V), quindi è un'indicazione, non una misura. *)
-Led_OUT   := MB_Media;
+Led_OUT    := MeanValue;
 
 END_PROGRAM
