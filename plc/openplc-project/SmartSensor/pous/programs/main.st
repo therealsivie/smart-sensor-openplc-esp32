@@ -16,6 +16,10 @@ VAR
 	pwm : PWM_CONTROLLER;
 END_VAR
 
+(* Periodo di campionamento 100 ms = intervallo del task: un campione per ciclo.
+   Il segnale è un potenziometro mosso a mano (pochi Hz), quindi 10 Hz bastano.
+   La finestra di 20 campioni dura 2 s, molto più dei circa 0,3-0,5 s di una
+   rotazione a mano: nel Test 2 l'ingresso si comporta come un gradino vero. *)
 Buffer[Index] := AI_Raw;
 
 Index := Index + 1;
