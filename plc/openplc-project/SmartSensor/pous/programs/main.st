@@ -13,7 +13,6 @@ VAR
 	Varianza : real;
 	DevStd : real;
 	i : int;
-	pwm : PWM_CONTROLLER;
 END_VAR
 
 (* Periodo di campionamento 100 ms = intervallo del task: un campione per ciclo.

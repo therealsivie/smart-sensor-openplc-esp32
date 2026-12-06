@@ -5,6 +5,7 @@
   },
   "data": {
     "dataTypes": [],
+    "globalVariableLists": [],
     "pous": [],
     "configuration": {
       "resource": {
@@ -26,6 +27,6 @@
         "globalVariables": []
       }
     },
-    "deletedPous": []
+    "libraries": []
   }
 }
