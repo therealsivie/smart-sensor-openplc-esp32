@@ -1,9 +1,0 @@
-{
-  "ESP32 WROOM": [
-    {
-      "pin": "34",
-      "pinType": "analogInput",
-      "address": "%IW0"
-    }
-  ]
-}

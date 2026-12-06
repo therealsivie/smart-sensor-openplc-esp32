@@ -1,38 +1,31 @@
 {
-  "deviceBoard": "ESP32 WROOM",
-  "communicationPort": "",
+  "deviceBoard": "ESP32 Generic",
+  "communicationPort": "/dev/ttyUSB0",
   "runtimeIpAddress": "",
-  "vendorScreenData": {
-    "network": {
-      "enabled": true,
-      "interface": "Wi-Fi",
-      "wifi_ssid": "NOME_RETE",
-      "wifi_password": "PASSWORD_RETE",
-      "enable_dhcp": true
-    }
-  },
-  "vendorScreenDataByBoard": {
-    "ESP32 WROOM": {
-      "network": {
-        "enabled": true,
-        "interface": "Wi-Fi",
-        "wifi_ssid": "NOME_RETE",
-        "wifi_password": "PASSWORD_RETE",
-        "enable_dhcp": true
+  "compileOnly": false,
+  "communicationConfiguration": {
+    "modbusRTU": {
+      "rtuInterface": "Serial",
+      "rtuBaudRate": "115200",
+      "rtuSlaveId": null,
+      "rtuRS485ENPin": null
+    },
+    "modbusTCP": {
+      "tcpInterface": "Wi-Fi",
+      "tcpMacAddress": "DE:AD:BE:EF:DE:AD",
+      "tcpWifiSSID": "",
+      "tcpWifiPassword": "",
+      "tcpStaticHostConfiguration": {
+        "ipAddress": "",
+        "dns": "",
+        "gateway": "",
+        "subnet": ""
       }
+    },
+    "communicationPreferences": {
+      "enabledRTU": false,
+      "enabledTCP": true,
+      "enabledDHCP": true
     }
-  },
-  "persistentStorage": {
-    "enabled": false,
-    "path": "",
-    "flushSeconds": 5
-  },
-  "persistentStorageByBoard": {},
-  "selectedPlatformOptions": {},
-  "vppPackagePinsByBoard": {},
-  "targetDevice": {
-    "orchestratorId": "",
-    "deviceId": "",
-    "deviceName": ""
   }
 }
