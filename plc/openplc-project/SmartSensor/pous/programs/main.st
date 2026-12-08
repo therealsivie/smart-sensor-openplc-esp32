@@ -19,7 +19,7 @@ VAR
 	Buffer : ARRAY[0..19] OF UINT; (* Buffer per media mobile *)
 	Index : int := 0;
 	Count : int := 0;
-	Sum : udint := 0;
+	Sum : real;
 	Mean : real;
 	Variance : real;
 	Sigma : real;
@@ -58,12 +58,15 @@ END_IF;
    quindi basta una scansione del buffer. Si parte da Buffer[0] e non da valori
    sentinella come 0 e 65535: Count vale almeno 1 e il buffer si riempie dalla
    posizione 0, quindi Buffer[0] è sempre un campione vero. Finché i campioni
-   sono meno di 20 si usano quelli presenti, come per media e deviazione standard. *)
-Sum := 0;
+   sono meno di 20 si usano quelli presenti, come per media e deviazione standard.
+   Somma in REAL, come la media e la varianza: al massimo vale 20 x 65520 = 1310400,
+   sotto 2^24 = 16777216, e fino a 2^24 un REAL a 32 bit rappresenta ogni intero
+   in modo esatto. Ogni somma parziale è quindi esatta, come con un intero. *)
+Sum := 0.0;
 MaxV := Buffer[0];
 MinV := Buffer[0];
 FOR i := 0 TO Count - 1 DO
-    Sum := Sum + UINT_TO_UDINT(Buffer[i]);
+    Sum := Sum + UINT_TO_REAL(Buffer[i]);
     IF Buffer[i] > MaxV THEN
         MaxV := Buffer[i];
     END_IF;
@@ -74,7 +77,7 @@ END_FOR;
 
 (* Nessun controllo su Count = 0: qui Count vale almeno 1, perché è stato
    incrementato poco sopra nello stesso ciclo. *)
-Mean := UDINT_TO_REAL(Sum) / INT_TO_REAL(Count);
+Mean := Sum / INT_TO_REAL(Count);
 
 Variance := 0.0;
 FOR i := 0 TO Count - 1 DO
