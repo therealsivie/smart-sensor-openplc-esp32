@@ -7,11 +7,14 @@ chiede di verificare.
 
 Uso:
     python client/client.py monitor <ip> [--csv file.csv]
+    python client/client.py t3 <ip>
 """
 
 import argparse
 import csv
 import socket
+import statistics
+import sys
 import time
 
 from pymodbus.client import ModbusTcpClient
@@ -32,6 +35,17 @@ REGISTER_NAMES = ["last", "mean", "std", "max", "min", "test_mode"]
 # estremi l'ADC dell'ESP32 non è lineare, quindi i volt sono una stima (T1).
 FULL_SCALE_RAW = 65520
 FULL_SCALE_V = 3.3
+
+# Test 3. TEST_SEQ è una copia di TestSeq in main.st: se cambia lì, va cambiata qui.
+TEST_SEQ = [11000, 4000, 17000, 8000, 1000, 14000, 20000, 6000, 12000, 3000,
+            18000, 9000, 15000, 2000, 7000, 19000, 5000, 13000, 10000, 16000]
+TEST_MODE_REGISTER = 6  # HR6 = %MW5
+T3_SETTLE = 3  # s: la finestra di 20 campioni da 100 ms si riempie in 2 s, più un margine
+T3_READS = 5
+T3_READ_INTERVAL = 0.5  # 5 letture in 2 s: coprono un giro intero del buffer
+# I registri sono interi arrotondati (la deviazione standard 5916,08 arriva come 5916):
+# una unità assorbe l'arrotondamento, niente di più.
+T3_TOLERANCE = 1
 
 
 def connect_modbus(ip):
@@ -160,6 +174,81 @@ def monitor(ip, csv_path=None):
             print(f"CSV salvato in {csv_path}")
 
 
+def write_test_mode(client, value):
+    rr = client.write_register(TEST_MODE_REGISTER, value, device_id=DEVICE_ID)
+    if rr.isError():
+        raise ValueError(f"il PLC ha rifiutato la scrittura di TestMode: {rr}")
+
+
+def t3(ip):
+    """Test 3: confronta i valori del PLC con quelli attesi per TEST_SEQ.
+
+    Gli attesi li calcola statistics, in doppia precisione e con lo stesso divisore
+    n-1 del PLC: un riferimento indipendente dal calcolo in REAL a 32 bit del PLC.
+    Le letture coprono un giro intero del buffer: la finestra contiene sempre tutta
+    la sequenza, in ordine diverso, quindi i valori non devono cambiare.
+    Restituisce True se il test è superato.
+    """
+    expected = {
+        "media": statistics.mean(TEST_SEQ),
+        "dev.std": statistics.stdev(TEST_SEQ),
+        "max": max(TEST_SEQ),
+        "min": min(TEST_SEQ),
+    }
+    print("Atteso: " + " | ".join(f"{k} {float(v):.2f}" for k, v in expected.items()))
+
+    client = None
+    passed = False
+    try:
+        client = connect_modbus(ip)
+        write_test_mode(client, 1)
+        print(f"TestMode = 1, attendo {T3_SETTLE} s che la finestra si riempia")
+        time.sleep(T3_SETTLE)
+
+        print(f"{'n':>2} | " + " | ".join(f"{k:^13}" for k in expected) + " | last  | test | esito")
+        all_ok = True
+        for n in range(1, T3_READS + 1):
+            values = safe_read(client)
+            if values is None:
+                raise ConnectionError("lettura fallita")
+
+            last, mean, std, max_value, min_value, test_mode = values
+            read = {"media": mean, "dev.std": std, "max": max_value, "min": min_value}
+            errors = {k: read[k] - expected[k] for k in expected}
+            ok = (all(abs(e) <= T3_TOLERANCE for e in errors.values())
+                  and last in TEST_SEQ
+                  and test_mode == 1)
+            all_ok = all_ok and ok
+
+            cells = " | ".join(f"{read[k]:5d} {errors[k]:+7.2f}" for k in expected)
+            print(f"{n:>2} | {cells} | {last:5d} | {test_mode:^4} | {'OK' if ok else 'KO'}")
+            if n < T3_READS:
+                time.sleep(T3_READ_INTERVAL)
+
+        passed = all_ok
+
+    except KeyboardInterrupt:
+        print("\nInterrotto (Ctrl+C)")
+
+    except Exception as e:
+        print(f"[ERR] {e}")
+
+    finally:
+        # Sempre, anche dopo un errore o un Ctrl+C: TestMode sta nella memoria del PLC
+        # e non torna a 0 da solo, e il sensore resterebbe sulla sequenza di test.
+        if client:
+            try:
+                write_test_mode(client, 0)
+                print("TestMode = 0: il sensore è tornato sull'ADC")
+            except Exception as e:
+                print(f"[ERR] TestMode non rimesso a 0 ({e}): "
+                      "scrivere 0 in HR6 prima di usare il sensore")
+            client.close()
+
+    print("ESITO T3:", "SUPERATO" if passed else "NON SUPERATO")
+    return passed
+
+
 def main():
     # Un sottocomando per ogni uso del client, ciascuno con i suoi argomenti.
     parser = argparse.ArgumentParser(description="Client Modbus TCP dello Smart Sensor")
@@ -171,9 +260,17 @@ def main():
     monitor_parser.add_argument("ip", help="indirizzo IP del PLC")
     monitor_parser.add_argument("--csv", help="file CSV in cui registrare le letture")
 
+    t3_parser = commands.add_parser(
+        "t3", help="Test 3: confronta i valori del PLC con quelli attesi per la sequenza nota"
+    )
+    t3_parser.add_argument("ip", help="indirizzo IP del PLC")
+
     args = parser.parse_args()
     if args.command == "monitor":
         monitor(args.ip, args.csv)
+    elif args.command == "t3":
+        # Codice di uscita 0 se superato, 1 se no: il test si può usare in uno script.
+        sys.exit(0 if t3(args.ip) else 1)
 
 
 if __name__ == "__main__":
