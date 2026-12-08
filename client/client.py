@@ -1,13 +1,14 @@
 """Client Modbus TCP dello Smart Sensor (Fase 4 della traccia).
 
 Legge dal PLC i registri esportati e li mostra sia grezzi sia in volt; a richiesta
-li registra in un CSV, che serve come evidenza delle prove nel tempo (T2, T5).
-Usa solo Modbus TCP e non l'ambiente di programmazione del PLC: è ciò che il T4
-chiede di verificare.
+li registra in un CSV, che serve come evidenza delle prove nel tempo (T2, T5), e ne
+disegna il grafico. Usa solo Modbus TCP e non l'ambiente di programmazione del PLC:
+è ciò che il T4 chiede di verificare.
 
 Uso:
     python client/client.py monitor <ip> [--csv file.csv]
     python client/client.py t3 <ip>
+    python client/client.py grafico <file.csv> [--png file.png]
 """
 
 import argparse
@@ -16,6 +17,7 @@ import socket
 import statistics
 import sys
 import time
+from pathlib import Path
 
 from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusIOException
@@ -46,6 +48,32 @@ T3_READ_INTERVAL = 0.5  # 5 letture in 2 s: coprono un giro intero del buffer
 # I registri sono interi arrotondati (la deviazione standard 5916,08 arriva come 5916):
 # una unità assorbe l'arrotondamento, niente di più.
 T3_TOLERANCE = 1
+
+# Grafico. Ogni grandezza ha sempre lo stesso colore, in entrambi i pannelli e in tutti
+# i grafici. I quattro colori restano distinguibili anche con protanopia e deuteranopia
+# (verificato con una simulazione); dove il contrasto sul bianco è basso, la legenda
+# dice comunque cosa è ogni linea.
+COLOR_LAST = "#257de0"  # blu
+COLOR_MEAN = "#f47230"  # arancione
+COLOR_BAND = "#00b894"  # acqua
+COLOR_STD = "#f2a600"   # giallo
+# Griglia e assi chiari e sottili, così in primo piano restano i dati.
+PLOT_STYLE = {
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Segoe UI", "DejaVu Sans"],
+    "font.size": 9,
+    "text.color": "#191919",
+    "axes.labelcolor": "#191919",
+    "axes.edgecolor": "#c2c2c2",
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.grid": True,
+    "grid.color": "#e7e7e7",
+    "grid.linewidth": 0.5,
+    "xtick.color": "#666666",
+    "ytick.color": "#666666",
+    "legend.frameon": False,
+}
 
 
 def connect_modbus(ip):
@@ -249,6 +277,63 @@ def t3(ip):
     return passed
 
 
+def grafico(csv_path, png_path=None):
+    """Disegna in un PNG l'andamento registrato da monitor (T2, T5); True se riuscito.
+
+    Due pannelli con lo stesso asse dei tempi: in alto ultimo campione, media e fascia
+    min-max della finestra; in basso la deviazione standard. Sono separati perché, con
+    il segnale fermo, la deviazione standard vale pochi mV: sull'asse da 0 a 3,3 V
+    sarebbe una riga piatta, e con un secondo asse y l'allineamento tra le due scale
+    sarebbe arbitrario.
+    """
+    # matplotlib serve solo qui: così monitor e t3 non lo caricano e funzionano anche
+    # dove non è installato. Figure, usata senza pyplot, non apre finestre.
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    try:
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+    except FileNotFoundError:
+        print(f"[ERR] File non trovato: {csv_path}")
+        return False
+    if not rows:
+        print(f"[ERR] {csv_path} non contiene letture")
+        return False
+
+    t = [float(r["t_s"]) for r in rows]
+    volts = {name: [convert_to_voltage(int(r[name])) for r in rows]
+             for name in ("last", "mean", "std", "max", "min")}
+    png_path = png_path or str(Path(csv_path).with_suffix(".png"))
+
+    with matplotlib.rc_context(PLOT_STYLE):
+        fig = Figure(figsize=(8, 5), layout="constrained")
+        top, bottom = fig.subplots(2, 1, sharex=True, height_ratios=[3, 1])
+        fig.suptitle(Path(csv_path).name, x=0.01, ha="left")
+
+        # La fascia è la finestra vista dal PLC: dopo un gradino verso l'alto il massimo
+        # sale subito, il minimo solo quando i campioni vecchi escono dalla finestra.
+        top.fill_between(t, volts["min"], volts["max"], color=COLOR_BAND, alpha=0.15,
+                         linewidth=0, label="min-max della finestra")
+        top.plot(t, volts["last"], color=COLOR_LAST, linewidth=0.75, label="ultimo campione")
+        top.plot(t, volts["mean"], color=COLOR_MEAN, linewidth=1.5, label="media mobile")
+        # Tutto il campo dell'ADC: i grafici delle varie prove restano confrontabili.
+        top.set_ylim(0, FULL_SCALE_V)
+        top.set_ylabel("tensione [V]")
+        # Legenda in riga sopra il pannello: non copre mai i dati.
+        top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=3, borderaxespad=0)
+
+        bottom.plot(t, volts["std"], color=COLOR_STD, linewidth=1.5)
+        bottom.set_ylim(bottom=0)
+        bottom.set_ylabel("dev. std [V]")
+        bottom.set_xlabel("tempo [s]")
+
+        fig.savefig(png_path, dpi=150)
+
+    print(f"Grafico salvato in {png_path}")
+    return True
+
+
 def main():
     # Un sottocomando per ogni uso del client, ciascuno con i suoi argomenti.
     parser = argparse.ArgumentParser(description="Client Modbus TCP dello Smart Sensor")
@@ -265,12 +350,22 @@ def main():
     )
     t3_parser.add_argument("ip", help="indirizzo IP del PLC")
 
+    grafico_parser = commands.add_parser(
+        "grafico", help="disegna in un PNG l'andamento di un CSV registrato da monitor"
+    )
+    grafico_parser.add_argument("csv", help="file CSV registrato con monitor --csv")
+    grafico_parser.add_argument(
+        "--png", help="file PNG da creare (predefinito: stesso nome del CSV)"
+    )
+
     args = parser.parse_args()
     if args.command == "monitor":
         monitor(args.ip, args.csv)
     elif args.command == "t3":
         # Codice di uscita 0 se superato, 1 se no: il test si può usare in uno script.
         sys.exit(0 if t3(args.ip) else 1)
+    elif args.command == "grafico":
+        sys.exit(0 if grafico(args.csv, args.png) else 1)
 
 
 if __name__ == "__main__":
