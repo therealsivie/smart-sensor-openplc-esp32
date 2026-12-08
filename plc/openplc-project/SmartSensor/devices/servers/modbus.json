@@ -12,7 +12,7 @@
     "bufferMapping": {
       "holdingRegisters": {
         "qwCount": 1,
-        "mwCount": 3,
+        "mwCount": 5,
         "mdCount": 0,
         "mlCount": 0
       },

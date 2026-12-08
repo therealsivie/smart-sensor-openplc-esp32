@@ -5,6 +5,8 @@ VAR
 	LastSample : uint AT %MW0; (* HR1: ultimo campione, prima del filtraggio *)
 	MeanValue : uint AT %MW1; (* HR2: media mobile sugli ultimi 20 campioni *)
 	StdDev : uint AT %MW2; (* HR3: deviazione standard sugli ultimi 20 campioni *)
+	MaxValue : uint AT %MW3; (* HR4: massimo sugli ultimi 20 campioni *)
+	MinValue : uint AT %MW4; (* HR5: minimo sugli ultimi 20 campioni *)
 	Buffer : ARRAY[0..19] OF UINT; (* Buffer per media mobile *)
 	Index : int := 0;
 	Count : int := 0;
@@ -12,6 +14,8 @@ VAR
 	Mean : real;
 	Variance : real;
 	Sigma : real;
+	MaxV : uint;
+	MinV : uint;
 	i : int;
 END_VAR
 
@@ -30,9 +34,22 @@ IF Count < 20 THEN
     Count := Count + 1;
 END_IF;
 
+(* Massimo e minimo nello stesso ciclo della somma: leggono gli stessi campioni,
+   quindi basta una scansione del buffer. Si parte da Buffer[0] e non da valori
+   sentinella come 0 e 65535: Count vale almeno 1 e il buffer si riempie dalla
+   posizione 0, quindi Buffer[0] è sempre un campione vero. Finché i campioni
+   sono meno di 20 si usano quelli presenti, come per media e deviazione standard. *)
 Sum := 0;
+MaxV := Buffer[0];
+MinV := Buffer[0];
 FOR i := 0 TO Count - 1 DO
     Sum := Sum + UINT_TO_UDINT(Buffer[i]);
+    IF Buffer[i] > MaxV THEN
+        MaxV := Buffer[i];
+    END_IF;
+    IF Buffer[i] < MinV THEN
+        MinV := Buffer[i];
+    END_IF;
 END_FOR;
 
 (* Nessun controllo su Count = 0: qui Count vale almeno 1, perché è stato
@@ -56,10 +73,14 @@ END_IF;
    grezza dell'ADC, 0..65520 (12 bit x 16); la conversione in volt la fa il client.
    I valori stanno in %MW, la memoria interna, perché non sono uscite fisiche.
    Il server numera gli holding register prima con i %QW e poi con i %MW
-   (servers/modbus.json: qwCount = 1, mwCount = 3): HR0 è il LED, %MW0 è HR1. *)
+   (servers/modbus.json: qwCount = 1, mwCount = 5): HR0 è il LED, %MW0 è HR1.
+   Come Mean e Sigma, anche MaxV e MinV si calcolano a parte e si copiano nei
+   registri solo qui: tutti i registri Modbus si scrivono in un solo punto. *)
 LastSample := AI_Raw;
 MeanValue  := REAL_TO_UINT(Mean);
 StdDev     := REAL_TO_UINT(Sigma);
+MaxValue   := MaxV;
+MinValue   := MinV;
 (* Il LED segue la media, non l'ultimo campione: a un gradino dell'ingresso la
    luminosità cambia in circa 2 s (20 campioni x 100 ms), così l'effetto del
    filtro si vede a occhio. Il LED è su GPIO25, cioè sul DAC (8 bit): si accende
