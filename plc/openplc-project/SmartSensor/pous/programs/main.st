@@ -2,11 +2,20 @@ PROGRAM main
 VAR
 	AI_Raw : uint AT %IW0; (* Ingresso ADC *)
 	Led_OUT : uint AT %QW0; (* LED su GPIO25 (DAC1): mostra la media mobile *)
-	LastSample : uint AT %MW0; (* HR1: ultimo campione, prima del filtraggio *)
+	LastSample : uint AT %MW0; (* HR1: ultimo campione (ADC o sequenza di test), prima del filtraggio *)
 	MeanValue : uint AT %MW1; (* HR2: media mobile sugli ultimi 20 campioni *)
 	StdDev : uint AT %MW2; (* HR3: deviazione standard sugli ultimi 20 campioni *)
 	MaxValue : uint AT %MW3; (* HR4: massimo sugli ultimi 20 campioni *)
 	MinValue : uint AT %MW4; (* HR5: minimo sugli ultimi 20 campioni *)
+	TestMode : uint AT %MW5; (* HR6: scritto dal client, 1 = sequenza di test (Test 3), altro = ADC *)
+	(* Sequenza del Test 3: da 1000 a 20000 a passi di 1000, in ordine mescolato.
+	   Il primo elemento non è né il minimo né il massimo, così il test prova davvero
+	   le due ricerche, che partono da Buffer[0]. Valori attesi: media 10500,
+	   deviazione standard 5916 (divisore n-1; con divisore n sarebbe 5766),
+	   massimo 20000, minimo 1000. *)
+	TestSeq : ARRAY[0..19] OF UINT := [11000, 4000, 17000, 8000, 1000, 14000, 20000, 6000, 12000, 3000,
+	                                   18000, 9000, 15000, 2000, 7000, 19000, 5000, 13000, 10000, 16000];
+	Sample : uint;
 	Buffer : ARRAY[0..19] OF UINT; (* Buffer per media mobile *)
 	Index : int := 0;
 	Count : int := 0;
@@ -23,7 +32,18 @@ END_VAR
    Il segnale è un potenziometro mosso a mano (pochi Hz), quindi 10 Hz bastano.
    La finestra di 20 campioni dura 2 s, molto più dei circa 0,3-0,5 s di una
    rotazione a mano: nel Test 2 l'ingresso si comporta come un gradino vero. *)
-Buffer[Index] := AI_Raw;
+
+(* Test 3: con TestMode = 1 il campione viene da TestSeq invece che dall'ADC.
+   La sequenza sta in memoria, quindi è esatta e ripetibile: la traccia ammette
+   un'"area di memoria dedicata" (par. 2.2). TestSeq usa lo stesso Index del buffer:
+   dopo 20 cicli (2 s) il buffer coincide con la sequenza, senza un contatore in più.
+   Solo il valore 1 attiva il test: qualunque altro valore lascia l'ADC. *)
+IF TestMode = 1 THEN
+    Sample := TestSeq[Index];
+ELSE
+    Sample := AI_Raw;
+END_IF;
+Buffer[Index] := Sample;
 
 Index := Index + 1;
 IF Index >= 20 THEN
@@ -73,10 +93,14 @@ END_IF;
    grezza dell'ADC, 0..65520 (12 bit x 16); la conversione in volt la fa il client.
    I valori stanno in %MW, la memoria interna, perché non sono uscite fisiche.
    Il server numera gli holding register prima con i %QW e poi con i %MW
-   (servers/modbus.json: qwCount = 1, mwCount = 5): HR0 è il LED, %MW0 è HR1.
+   (servers/modbus.json: qwCount = 1, mwCount = 6): HR0 è il LED, %MW0 è HR1.
    Come Mean e Sigma, anche MaxV e MinV si calcolano a parte e si copiano nei
-   registri solo qui: tutti i registri Modbus si scrivono in un solo punto. *)
-LastSample := AI_Raw;
+   registri solo qui: tutti i registri Modbus si scrivono in un solo punto.
+   TestMode (HR6) è l'eccezione: il programma lo legge e non lo scrive mai,
+   perché il comando arriva dal client.
+   LastSample prende Sample e non AI_Raw: in modalità test anche l'ultimo campione
+   viene dalla sequenza, così i cinque registri descrivono la stessa finestra. *)
+LastSample := Sample;
 MeanValue  := REAL_TO_UINT(Mean);
 StdDev     := REAL_TO_UINT(Sigma);
 MaxValue   := MaxV;
