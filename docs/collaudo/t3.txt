@@ -1,0 +1,11 @@
+Atteso: media 10500.00 | dev.std 5916.08 | max 20000.00 | min 1000.00
+[OK] Connesso al PLC 192.168.3.121:502
+TestMode = 1, attendo 3 s che la finestra si riempia
+ n |     media     |    dev.std    |      max      |      min      | last  | test | esito
+ 1 | 10500   +0.00 |  5916   -0.08 | 20000   +0.00 |  1000   +0.00 |  6000 |  1   | OK
+ 2 | 10500   +0.00 |  5916   -0.08 | 20000   +0.00 |  1000   +0.00 |  2000 |  1   | OK
+ 3 | 10500   +0.00 |  5916   -0.08 | 20000   +0.00 |  1000   +0.00 | 11000 |  1   | OK
+ 4 | 10500   +0.00 |  5916   -0.08 | 20000   +0.00 |  1000   +0.00 | 20000 |  1   | OK
+ 5 | 10500   +0.00 |  5916   -0.08 | 20000   +0.00 |  1000   +0.00 | 15000 |  1   | OK
+TestMode = 0: il sensore è tornato sull'ADC
+ESITO T3: SUPERATO
