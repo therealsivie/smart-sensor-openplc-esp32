@@ -145,3 +145,90 @@ precisione. Alla fine riscrive `TestMode = 0`, anche in caso di errore.
 - Dopo la prova una lettura con `monitor` ha mostrato `TestMode = 0` e valori di
   nuovo intorno a 32000, cioè il trimmer a metà corsa: il sensore è tornato
   sull'ADC.
+
+## T4 – Comunicazione Modbus TCP
+
+**Data:** 2026-12-10 · **Evidenza:** [`t4.txt`](t4.txt) (output del client, convertito
+da cp1252 a UTF-8 senza modificarne il contenuto)
+
+**Scopo.** La traccia chiede di collegare un client Modbus TCP e di verificare che le
+variabili siano accessibili, correttamente codificate e aggiornate durante il
+funzionamento. La traccia parla di tre variabili; il programma ne esporta cinque e la
+prova le verifica tutte, più `TestMode`.
+
+**Atteso.**
+
+- *Accessibili.* I sei registri HR1..HR6 (`%MW0..5`) si leggono da un PC in rete con
+  una sola richiesta FC03, senza l'ambiente di programmazione; `TestMode` si scrive
+  con FC06.
+- *Codificati.* Con il trimmer a fine corsa alto l'ADC è saturo, quindi i valori sono
+  noti esattamente: 65520 per ultimo campione, media, massimo e minimo, 0 per la
+  deviazione standard. Letto come intero con segno, 65520 sarebbe −16. Con
+  `TestMode = 1` i registri devono dare le statistiche della sequenza del T3 (10500,
+  5916, 20000, 1000): sono quattro valori diversi, quindi uno scambio di registri si
+  vedrebbe.
+- *Aggiornati.* `LastSample` cambia a ogni ciclo, con periodo medio di 100 ms ±1%;
+  uscendo dalla sequenza tutte le statistiche tornano ai valori dell'ADC.
+
+**Procedura.** Trimmer a fine corsa alto, non toccato durante la prova.
+`python client/client.py t4 192.168.3.121` esegue tre fasi:
+
+1. *A*: una lettura con `TestMode = 0`, confrontata con i valori a riposo.
+2. *B*: scrive `TestMode = 1`, attende 3 s e legge ogni 100 ms per 20 s. Ogni lettura
+   deve dare le statistiche della sequenza (scarto al massimo di 1), un `LastSample`
+   della sequenza e `TestMode = 1`. I cicli del PLC si contano dalla posizione di
+   `LastSample` nella sequenza: i 20 valori sono tutti diversi, quindi fra due letture
+   sono passati (nuova − vecchia) mod 20 cicli. Il periodo è il tempo fra la prima e
+   l'ultima lettura diviso i cicli contati. Il conteggio è univoco solo se fra due
+   letture passano meno di 2 s, il giro della sequenza: il limite è 1,5 s.
+3. *C*: scrive `TestMode = 0`, attende 3 s e ripete la lettura della fase A.
+
+Alla fine `TestMode` vale 0 anche in caso di errore. La tolleranza dell'1% sul periodo
+è il doppio dell'errore massimo di misura: l'istante di una lettura è noto a meno di un
+ciclo, cioè 1 ciclo su circa 200.
+
+**Esito: superato** (al secondo tentativo, vedi osservazioni).
+
+| HR | PLC | Variabile | Fase A | Fase C | Volt | Atteso |
+|---|---|---|---|---|---|---|
+| 1 | `%MW0` | `LastSample` | 65520 | 65520 | 3,300 | 65520 |
+| 2 | `%MW1` | `MeanValue` | 65520 | 65520 | 3,300 | 65520 |
+| 3 | `%MW2` | `StdDev` | 0 | 0 | 0,000 | 0 |
+| 4 | `%MW3` | `MaxValue` | 65520 | 65520 | 3,300 | 65520 |
+| 5 | `%MW4` | `MinValue` | 65520 | 65520 | 3,300 | 65520 |
+| 6 | `%MW5` | `TestMode` | 0 | 0 | – | 0 |
+
+| Fase B | Misurato | Atteso |
+|---|---|---|
+| Letture fuori norma | 0 su 198 | 0 |
+| Cicli contati | 199 in 19,920 s | circa 200 |
+| Periodo medio | 100,10 ms (+0,1%) | 100 ms ±1% |
+| Intervallo massimo fra due letture | 0,312 s | al massimo 1,5 s |
+
+- Tutti i registri sono accessibili da un client che usa solo Modbus TCP: una
+  richiesta FC03 li legge insieme, una FC06 scrive `TestMode`.
+- La codifica è quella dichiarata: 65520 arriva come intero senza segno, e ogni
+  statistica della sequenza arriva nel proprio registro, quindi l'ordine HR1..HR5 =
+  `%MW0..4` corrisponde alla mappa.
+- In fase B `LastSample` cambia a ogni ciclo e le statistiche restano quelle della
+  sequenza in tutte le 198 letture. In fase C media, deviazione standard, massimo e
+  minimo tornano ai valori dell'ADC: si aggiornano tutti i registri, non solo
+  `LastSample`.
+- Il periodo misurato si scosta dello 0,1% da quello del task, meno dell'errore di
+  misura (0,5%). Il firmware fissa le scadenze dei cicli (`last_run += scan_cycle`),
+  quindi il ritardo di un ciclo non si somma ai successivi.
+- Cicli fra due letture: 1 per 137 volte, 0 per 30, 2 per 29, 4 per 1. Client e PLC
+  hanno quasi lo stesso periodo ma non sono sincronizzati (come nel T2): a volte due
+  letture cadono nello stesso ciclo, a volte fra due letture ne passano due. L'unico
+  intervallo di 4 cicli (0,312 s) è un ritardo del client o della rete, ben sotto il
+  limite.
+- *Primo tentativo, non superato a causa di un reset manuale.* Il client non ha trovato
+  l'ESP32 per circa 18 s, poi si è collegato e ha superato la fase A. A prova in corso
+  è stato premuto il pulsante di reset della scheda: durante la fase B l'ESP32 ha
+  chiuso la connessione (WinError 10054) e il client non ha potuto riscrivere
+  `TestMode = 0`, e lo ha segnalato. Una lettura successiva ha trovato `TestMode = 0`
+  invece dell'1 scritto dal client, coerente con il riavvio: al riavvio i registri
+  `%MW` ripartono da 0, quindi il sensore era già tornato sull'ADC. Dopo il reset,
+  senza altri interventi, 60 s di sola lettura ogni 100 ms con `TestMode = 0` hanno
+  dato 407 letture su 407 senza errori, e il secondo tentativo, identico al primo, è
+  stato superato.

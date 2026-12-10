@@ -1,0 +1,29 @@
+[OK] Connesso al PLC 192.168.3.121:502
+
+Fase A: trimmer a fine corsa alto, TestMode = 0
+HR | PLC   | variabile | letto |    volt | atteso | esito
+ 1 | %MW0  | last      | 65520 | 3.300 V |  65520 | OK
+ 2 | %MW1  | mean      | 65520 | 3.300 V |  65520 | OK
+ 3 | %MW2  | std       |     0 | 0.000 V |      0 | OK
+ 4 | %MW3  | max       | 65520 | 3.300 V |  65520 | OK
+ 5 | %MW4  | min       | 65520 | 3.300 V |  65520 | OK
+ 6 | %MW5  | test_mode |     0 |       - |      0 | OK
+
+Fase B: TestMode = 1, attendo 3 s che la finestra si riempia
+Atteso: media 10500.00 | dev.std 5916.08 | max 20000.00 | min 1000.00
+Leggo per 20 s; stampo solo le letture fuori norma
+Letture: 198, fuori norma: 0
+Cicli fra due letture: 0 per 30 volte | 1 per 137 volte | 2 per 29 volte | 4 per 1 volte
+Intervallo massimo fra due letture: 0.312 s (limite 1.5 s) OK
+Periodo: 199 cicli in 19.920 s = 100.10 ms (atteso 100 ms ±1%) OK
+
+Fase C: TestMode = 0, attendo 3 s che la finestra si riempia
+HR | PLC   | variabile | letto |    volt | atteso | esito
+ 1 | %MW0  | last      | 65520 | 3.300 V |  65520 | OK
+ 2 | %MW1  | mean      | 65520 | 3.300 V |  65520 | OK
+ 3 | %MW2  | std       |     0 | 0.000 V |      0 | OK
+ 4 | %MW3  | max       | 65520 | 3.300 V |  65520 | OK
+ 5 | %MW4  | min       | 65520 | 3.300 V |  65520 | OK
+ 6 | %MW5  | test_mode |     0 |       - |      0 | OK
+
+ESITO T4: SUPERATO
