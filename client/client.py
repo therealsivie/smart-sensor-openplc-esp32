@@ -8,6 +8,7 @@ disegna il grafico. Usa solo Modbus TCP e non l'ambiente di programmazione del P
 Uso:
     python client/client.py monitor <ip> [--csv file.csv]
     python client/client.py t3 <ip>
+    python client/client.py t4 <ip>
     python client/client.py grafico <file.csv> [--png file.png]
 """
 
@@ -38,16 +39,29 @@ REGISTER_NAMES = ["last", "mean", "std", "max", "min", "test_mode"]
 FULL_SCALE_RAW = 65520
 FULL_SCALE_V = 3.3
 
-# Test 3. TEST_SEQ è una copia di TestSeq in main.st: se cambia lì, va cambiata qui.
+# Test 3 e 4. TEST_SEQ è una copia di TestSeq in main.st: se cambia lì, va cambiata qui.
 TEST_SEQ = [11000, 4000, 17000, 8000, 1000, 14000, 20000, 6000, 12000, 3000,
             18000, 9000, 15000, 2000, 7000, 19000, 5000, 13000, 10000, 16000]
 TEST_MODE_REGISTER = 6  # HR6 = %MW5
-T3_SETTLE = 3  # s: la finestra di 20 campioni da 100 ms si riempie in 2 s, più un margine
-T3_READS = 5
-T3_READ_INTERVAL = 0.5  # 5 letture in 2 s: coprono un giro intero del buffer
+SETTLE_TIME = 3  # s: la finestra di 20 campioni da 100 ms si riempie in 2 s, più un margine
 # I registri sono interi arrotondati (la deviazione standard 5916,08 arriva come 5916):
 # una unità assorbe l'arrotondamento, niente di più.
-T3_TOLERANCE = 1
+STATS_TOLERANCE = 1
+T3_READS = 5
+T3_READ_INTERVAL = 0.5  # 5 letture in 2 s: coprono un giro intero del buffer
+
+# Test 4
+PLC_PERIOD = 0.1  # s: intervallo del task di SmartSensor
+# Circa 200 cicli. L'istante di una lettura è noto a meno di un ciclo, quindi l'errore
+# sul periodo misurato è al massimo 1/200 = 0,5%; la tolleranza è il doppio.
+T4_DURATION = 20
+T4_PERIOD_TOLERANCE = 0.01
+# I cicli si contano dalla posizione di LastSample in TEST_SEQ, che si ripete ogni 20
+# cicli (2 s): se fra due letture passasse di più, il conteggio sarebbe ambiguo.
+T4_MAX_GAP = 1.5
+# Trimmer a fine corsa alto: l'ADC è saturo, quindi senza rumore e con valori esatti.
+# Nell'ordine di REGISTER_NAMES: last, mean, std, max, min, test_mode.
+AT_REST_HIGH = [FULL_SCALE_RAW, FULL_SCALE_RAW, 0, FULL_SCALE_RAW, FULL_SCALE_RAW, 0]
 
 # Grafico. Ogni grandezza ha sempre lo stesso colore, in entrambi i pannelli e in tutti
 # i grafici. I quattro colori restano distinguibili anche con protanopia e deuteranopia
@@ -208,21 +222,38 @@ def write_test_mode(client, value):
         raise ValueError(f"il PLC ha rifiutato la scrittura di TestMode: {rr}")
 
 
-def t3(ip):
-    """Test 3: confronta i valori del PLC con quelli attesi per TEST_SEQ.
+def restore_test_mode(client):
+    """Rimette TestMode a 0; se non ci riesce, avvisa invece di sollevare l'errore."""
+    try:
+        write_test_mode(client, 0)
+        print("TestMode = 0: il sensore è tornato sull'ADC")
+    except Exception as e:
+        print(f"[ERR] TestMode non rimesso a 0 ({e}): "
+              "scrivere 0 in HR6 prima di usare il sensore")
 
-    Gli attesi li calcola statistics, in doppia precisione e con lo stesso divisore
-    n-1 del PLC: un riferimento indipendente dal calcolo in REAL a 32 bit del PLC.
-    Le letture coprono un giro intero del buffer: la finestra contiene sempre tutta
-    la sequenza, in ordine diverso, quindi i valori non devono cambiare.
-    Restituisce True se il test è superato.
+
+def expected_for_test_seq():
+    """Valori attesi per TEST_SEQ.
+
+    Li calcola statistics, in doppia precisione e con lo stesso divisore n-1 del PLC:
+    un riferimento indipendente dal calcolo in REAL a 32 bit del PLC.
     """
-    expected = {
+    return {
         "media": statistics.mean(TEST_SEQ),
         "dev.std": statistics.stdev(TEST_SEQ),
         "max": max(TEST_SEQ),
         "min": min(TEST_SEQ),
     }
+
+
+def t3(ip):
+    """Test 3: confronta i valori del PLC con quelli attesi per TEST_SEQ.
+
+    Le letture coprono un giro intero del buffer: la finestra contiene sempre tutta
+    la sequenza, in ordine diverso, quindi i valori non devono cambiare.
+    Restituisce True se il test è superato.
+    """
+    expected = expected_for_test_seq()
     print("Atteso: " + " | ".join(f"{k} {float(v):.2f}" for k, v in expected.items()))
 
     client = None
@@ -230,8 +261,8 @@ def t3(ip):
     try:
         client = connect_modbus(ip)
         write_test_mode(client, 1)
-        print(f"TestMode = 1, attendo {T3_SETTLE} s che la finestra si riempia")
-        time.sleep(T3_SETTLE)
+        print(f"TestMode = 1, attendo {SETTLE_TIME} s che la finestra si riempia")
+        time.sleep(SETTLE_TIME)
 
         print(f"{'n':>2} | " + " | ".join(f"{k:^13}" for k in expected) + " | last  | test | esito")
         all_ok = True
@@ -243,7 +274,7 @@ def t3(ip):
             last, mean, std, max_value, min_value, test_mode = values
             read = {"media": mean, "dev.std": std, "max": max_value, "min": min_value}
             errors = {k: read[k] - expected[k] for k in expected}
-            ok = (all(abs(e) <= T3_TOLERANCE for e in errors.values())
+            ok = (all(abs(e) <= STATS_TOLERANCE for e in errors.values())
                   and last in TEST_SEQ
                   and test_mode == 1)
             all_ok = all_ok and ok
@@ -265,15 +296,147 @@ def t3(ip):
         # Sempre, anche dopo un errore o un Ctrl+C: TestMode sta nella memoria del PLC
         # e non torna a 0 da solo, e il sensore resterebbe sulla sequenza di test.
         if client:
-            try:
-                write_test_mode(client, 0)
-                print("TestMode = 0: il sensore è tornato sull'ADC")
-            except Exception as e:
-                print(f"[ERR] TestMode non rimesso a 0 ({e}): "
-                      "scrivere 0 in HR6 prima di usare il sensore")
+            restore_test_mode(client)
             client.close()
 
     print("ESITO T3:", "SUPERATO" if passed else "NON SUPERATO")
+    return passed
+
+
+def check_at_rest(client):
+    """Fasi A e C del T4: confronta una lettura con AT_REST_HIGH; True se coincide.
+
+    La tabella mostra per ogni registro l'indirizzo Modbus, la variabile del PLC,
+    il valore grezzo e i volt: è l'evidenza che i registri sono accessibili e che la
+    codifica è quella dichiarata. 65520 letto come intero con segno sarebbe -16.
+    """
+    values = safe_read(client)
+    if values is None:
+        raise ConnectionError("lettura fallita")
+
+    print(f"{'HR':>2} | {'PLC':5} | {'variabile':9} | {'letto':>5} | {'volt':>7} | "
+          f"{'atteso':>6} | esito")
+    for i, (name, value, expected) in enumerate(zip(REGISTER_NAMES, values, AT_REST_HIGH)):
+        volt = "-" if name == "test_mode" else f"{convert_to_voltage(value):.3f} V"
+        print(f"{FIRST_REGISTER + i:>2} | %MW{i:<2} | {name:9} | {value:5d} | {volt:>7} | "
+              f"{expected:6d} | {'OK' if value == expected else 'KO'}")
+    return values == AT_REST_HIGH
+
+
+def check_sequence(client, expected):
+    """Fase B del T4: legge per T4_DURATION con TestMode = 1; True se tutto torna.
+
+    Ogni lettura deve dare le statistiche di TEST_SEQ: i quattro valori sono diversi
+    fra loro, quindi uno scambio di registri si vedrebbe. I valori di TEST_SEQ sono
+    tutti distinti, quindi la posizione di LastSample dice in che punto del giro è il
+    PLC: fra due letture sono passati (nuova - vecchia) mod 20 cicli, 0 se cadono
+    nello stesso ciclo, 2 se il client ne ha saltato uno. Il periodo è il tempo fra
+    la prima e l'ultima lettura diviso i cicli contati. Il firmware fissa le scadenze
+    dei cicli (last_run += scan_cycle), quindi i ritardi non si sommano e il periodo
+    medio deve essere proprio quello del task.
+    """
+    print(f"Leggo per {T4_DURATION} s; stampo solo le letture fuori norma")
+    steps = {}  # cicli del PLC fra due letture consecutive -> quante volte
+    reads = bad = cycles = 0
+    max_gap = 0.0
+    first_t = prev_t = prev_index = None
+    # perf_counter: monotono come monitor, ma su Windows più fine di time.monotonic,
+    # che avanza a passi di circa 16 ms.
+    start = next_read = time.perf_counter()
+    while next_read - start < T4_DURATION:
+        values = safe_read(client)
+        if values is None:
+            raise ConnectionError("lettura fallita")
+        t = time.perf_counter()
+        reads += 1
+
+        last, test_mode = values[0], values[5]
+        read = dict(zip(expected, values[1:5]))  # media, dev.std, max, min
+        if not (all(abs(read[k] - expected[k]) <= STATS_TOLERANCE for k in expected)
+                and last in TEST_SEQ and test_mode == 1):
+            bad += 1
+            print(f"[KO] lettura {reads}: {dict(zip(REGISTER_NAMES, values))}")
+
+        if last in TEST_SEQ:
+            index = TEST_SEQ.index(last)
+            if prev_t is None:
+                first_t = t
+            else:
+                max_gap = max(max_gap, t - prev_t)
+                step = (index - prev_index) % len(TEST_SEQ)
+                steps[step] = steps.get(step, 0) + 1
+                cycles += step
+            prev_t, prev_index = t, index
+
+        # Stessa cadenza fissa di monitor.
+        now = time.perf_counter()
+        next_read = max(next_read + POLL_INTERVAL, now)
+        time.sleep(next_read - now)
+
+    if cycles == 0:
+        print("[KO] Nessun ciclo contato: LastSample non cambia")
+        return False
+
+    elapsed = prev_t - first_t
+    period = elapsed / cycles
+    gap_ok = max_gap <= T4_MAX_GAP
+    period_ok = abs(period - PLC_PERIOD) <= PLC_PERIOD * T4_PERIOD_TOLERANCE
+    print(f"Letture: {reads}, fuori norma: {bad}")
+    print("Cicli fra due letture: "
+          + " | ".join(f"{k} per {v} volte" for k, v in sorted(steps.items())))
+    print(f"Intervallo massimo fra due letture: {max_gap:.3f} s "
+          f"(limite {T4_MAX_GAP} s) {'OK' if gap_ok else 'KO'}")
+    print(f"Periodo: {cycles} cicli in {elapsed:.3f} s = {period * 1000:.2f} ms "
+          f"(atteso {PLC_PERIOD * 1000:.0f} ms ±{T4_PERIOD_TOLERANCE:.0%}) "
+          f"{'OK' if period_ok else 'KO'}")
+    return bad == 0 and gap_ok and period_ok
+
+
+def t4(ip):
+    """Test 4: registri accessibili, correttamente codificati e aggiornati.
+
+    Con il trimmer a fine corsa alto: fase A a riposo, fase B con la sequenza di test,
+    fase C di nuovo a riposo. La C mostra che si aggiornano anche media, deviazione
+    standard, max e min, non solo LastSample. Restituisce True se il test è superato.
+    """
+    expected = expected_for_test_seq()
+    client = None
+    test_mode_on = False
+    passed = False
+    try:
+        client = connect_modbus(ip)
+        print("\nFase A: trimmer a fine corsa alto, TestMode = 0")
+        ok_a = check_at_rest(client)
+
+        write_test_mode(client, 1)
+        test_mode_on = True
+        print(f"\nFase B: TestMode = 1, attendo {SETTLE_TIME} s che la finestra si riempia")
+        print("Atteso: " + " | ".join(f"{k} {float(v):.2f}" for k, v in expected.items()))
+        time.sleep(SETTLE_TIME)
+        ok_b = check_sequence(client, expected)
+
+        write_test_mode(client, 0)
+        test_mode_on = False
+        print(f"\nFase C: TestMode = 0, attendo {SETTLE_TIME} s che la finestra si riempia")
+        time.sleep(SETTLE_TIME)
+        ok_c = check_at_rest(client)
+
+        passed = ok_a and ok_b and ok_c
+
+    except KeyboardInterrupt:
+        print("\nInterrotto (Ctrl+C)")
+
+    except Exception as e:
+        print(f"[ERR] {e}")
+
+    finally:
+        # Come nel T3: TestMode non deve restare a 1 dopo un errore o un Ctrl+C.
+        if client:
+            if test_mode_on:
+                restore_test_mode(client)
+            client.close()
+
+    print("\nESITO T4:", "SUPERATO" if passed else "NON SUPERATO")
     return passed
 
 
@@ -350,6 +513,11 @@ def main():
     )
     t3_parser.add_argument("ip", help="indirizzo IP del PLC")
 
+    t4_parser = commands.add_parser(
+        "t4", help="Test 4: registri accessibili, codificati e aggiornati; misura il periodo"
+    )
+    t4_parser.add_argument("ip", help="indirizzo IP del PLC")
+
     grafico_parser = commands.add_parser(
         "grafico", help="disegna in un PNG l'andamento di un CSV registrato da monitor"
     )
@@ -364,6 +532,8 @@ def main():
     elif args.command == "t3":
         # Codice di uscita 0 se superato, 1 se no: il test si può usare in uno script.
         sys.exit(0 if t3(args.ip) else 1)
+    elif args.command == "t4":
+        sys.exit(0 if t4(args.ip) else 1)
     elif args.command == "grafico":
         sys.exit(0 if grafico(args.csv, args.png) else 1)
 
