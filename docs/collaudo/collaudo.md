@@ -48,6 +48,71 @@ piatti, presi quando la finestra contiene già solo campioni del nuovo livello.
   il nuovo livello.
 - Il client ha letto in media 9,7 volte al secondo, senza errori di comunicazione.
 
+### T1-A – Tre livelli col multimetro
+
+**Data:** 2026-12-10 · **Evidenza:** [`t1a-1.csv`](t1a-1.csv), [`t1a-2.csv`](t1a-2.csv),
+[`t1a-3.csv`](t1a-3.csv) (una registrazione di `monitor` per livello, circa 10 s e
+105–107 letture ciascuna)
+
+**Scopo.** Confrontare la tensione letta dal PLC con quella misurata da uno strumento
+indipendente, su tre livelli: circa 0,5, 1,65 e 2,5 V.
+
+**Strumento.** Multimetro Duratool D03144 in tensione continua, portata 20 V. Dal
+manuale: risoluzione 10 mV, accuratezza ±(0,8 % della lettura + 5 digit), impedenza
+d'ingresso 10 MΩ. Sulla portata 20 V i 5 digit valgono 50 mV, quindi l'incertezza va
+da ±54 mV a 0,5 V a ±70 mV a 2,5 V.
+
+**Procedura.**
+
+1. Puntali in corto: il display segna 0,00, quindi lo zero dello strumento è a posto.
+2. Puntale nero su GND, rosso sul cursore del trimmer (GPIO34). A fine corsa alto il
+   cursore è a 3,28 V, la stessa tensione misurata ai capi del trimmer.
+3. Per ogni livello: trimmer regolato guardando il display, poi
+   `timeout 11 python client/client.py monitor 192.168.3.121 --csv docs/collaudo/t1a-N.csv`,
+   poi una seconda lettura del display per controllare che il livello non si fosse
+   spostato. I puntali restano collegati durante la registrazione, così multimetro e
+   ADC misurano lo stesso punto nello stesso momento. `timeout` interrompe il client
+   dopo 11 s; il CSV è scritto riga per riga, quindi la registrazione è completa.
+4. In tabella c'è la media di `MeanValue` dal secondo 2 in poi, quando la finestra di
+   20 campioni contiene solo campioni del livello (lo stesso criterio del T1-B). Si
+   confronta `MeanValue` perché il segnale è fermo e la media di 20 campioni riduce il
+   rumore; l'escursione di `LastSample` è nell'ultima colonna. Il display oscillava
+   sull'ultima cifra: si prende il punto medio. Errore = letto dal PLC − multimetro.
+
+**Esito: superato, con un errore sistematico da dichiarare.**
+
+| Livello | Multimetro | Letture | `MeanValue` medio | Letto dal PLC | Errore | Incertezza multimetro | Escursione `LastSample` |
+|---|---|---|---|---|---|---|---|
+| ~0,5 V | 0,49–0,50 V | 85 | 7336 | 0,369 V | −0,126 V | ±0,054 V | 0,281..0,402 V |
+| ~1,65 V | 1,64–1,65 V | 86 | 30331 | 1,528 V | −0,117 V | ±0,063 V | 1,520..1,534 V |
+| ~2,5 V | 2,49–2,50 V | 87 | 47288 | 2,382 V | −0,113 V | ±0,070 V | 2,377..2,388 V |
+
+- L'errore supera l'incertezza del multimetro a tutti e tre i livelli: anche al limite
+  della tolleranza il PLC legge almeno 43 mV in meno. Non viene quindi dallo
+  strumento, ma dall'acquisizione sull'ESP32.
+- L'errore è quasi costante, da −126 a −113 mV. La retta per i tre punti è
+  letto ≈ 1,006 × misurato − 0,128 V, con scarti sotto 1 mV: il PLC legge circa
+  0,13 V in meno su tutto il tratto. La pendenza, lo 0,6 % sopra 1, sta dentro lo
+  0,8 % di tolleranza del multimetro e non si può attribuire all'ADC. L'ADC non è
+  tarato e la taratura è fuori dallo scopo del progetto: l'errore resta un limite
+  dichiarato.
+- Estremi. La retta arriva a 0 grezzi a circa 0,13 V: sotto quella tensione l'ADC
+  legge 0, coerente con lo 0 pulito del fine corsa basso nel T1-B. A fine corsa alto
+  il cursore è a 3,28 V e la retta prevederebbe circa 3,17 V (62980 grezzi), ma il
+  T1-B ha letto 65520, il fondo scala: tra 2,5 e 3,28 V la caratteristica si stacca
+  dalla retta. È la non linearità dell'ADC vicino agli estremi; nel tratto misurato,
+  da 0,5 a 2,5 V, i tre punti stanno su una retta.
+- Rumore. Al primo livello `LastSample` ha picchi isolati fino a 88 mV sotto il
+  livello e 33 mV sopra, e la deviazione standard della finestra vale in media 7 mV.
+  Al secondo e al terzo l'escursione resta entro ±8 mV e la deviazione standard
+  media è 3 mV. La causa dei picchi non è stata indagata. `MeanValue` li riduce: al
+  primo livello resta tra 0,365 e 0,371 V.
+- Nel primo livello, per circa 1,7 s, la finestra conteneva ancora campioni presi
+  prima dell'avvio della registrazione: il minimo valeva 0 e `MeanValue` circa 6800.
+  Per questo il confronto parte dal secondo 2 in tutte e tre le registrazioni.
+- Dopo ogni registrazione il display segnava lo stesso valore di prima, con la
+  stessa oscillazione sull'ultima cifra (±5 mV), piccola rispetto all'errore.
+
 ## T2 – Filtro a media mobile
 
 **Data:** 2026-12-10 · **Evidenza:** [`t2.csv`](t2.csv) (registrazione di `monitor`,
