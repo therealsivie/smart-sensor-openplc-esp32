@@ -1,0 +1,639 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage[type1,nosfdefault,lining]{raleway}
+\usepackage[defaultsans,lining]{lato}
+% raleway rinomina le serie di default in regular/bold, che Lato non ha
+\renewcommand*{\mddefault}{m}
+\renewcommand*{\bfdefault}{b}
+\usepackage{microtype}
+\usepackage{icomma}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,shapes.geometric,shadows,backgrounds,calc}
+\usepackage{listings}
+
+% Palette: viola e lavanda come accento, rosa cipria per i blocchi sfalsati
+\definecolor{viola}{HTML}{6633FF}
+\definecolor{lilla}{HTML}{9966FF}
+\definecolor{lavanda}{HTML}{CCCCFF}
+\definecolor{lavchiaro}{HTML}{EFEEFF}
+\definecolor{rosa}{HTML}{F6D6E2}
+\definecolor{orchidea}{HTML}{D0608E}
+\definecolor{inchiostro}{HTML}{2E2A4A}
+\definecolor{testo}{HTML}{4A4858}
+\definecolor{grigio}{HTML}{9A98AA}
+
+% Raleway per titoli e numeri decorativi, Lato per il testo
+\newcommand{\rw}[1]{\fontfamily{Raleway-LF}\fontseries{#1}\selectfont}
+\newcommand{\spaziato}[2][160]{\textls[#1]{\MakeUppercase{#2}}}
+
+\lstdefinelanguage{ST}{
+  morekeywords={PROGRAM,END_PROGRAM,VAR,END_VAR,IF,THEN,ELSE,END_IF,FOR,TO,DO,
+    END_FOR,AT,ARRAY,OF,UINT,INT,REAL,SQRT,UINT_TO_REAL,INT_TO_REAL,REAL_TO_UINT},
+  sensitive=false,
+  morecomment=[s]{(*}{*)},
+}
+\lstset{
+  language=ST,
+  basicstyle=\ttfamily\scriptsize\color{inchiostro},
+  keywordstyle=\bfseries\color{viola},
+  commentstyle=\itshape\color{grigio},
+  columns=fullflexible,
+  keepspaces=true,
+  backgroundcolor=\color{lavchiaro},
+  frame=l,
+  framerule=2.5pt,
+  rulecolor=\color{viola},
+  framesep=6pt,
+  xleftmargin=8pt,
+  xrightmargin=2pt,
+  aboveskip=0pt,
+  belowskip=0pt,
+  literate={ù}{{\`u}}1 {à}{{\`a}}1 {è}{{\`e}}1 {é}{{\'e}}1 {ò}{{\`o}}1 {ì}{{\`i}}1,
+}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=1.25cm,text margin right=1cm}
+\setbeamercolor{normal text}{fg=testo}
+\setbeamercolor{structure}{fg=viola}
+\setbeamercolor{frametitle}{fg=inchiostro}
+\setbeamercolor{alerted text}{fg=viola}
+
+% Intestazione: barra lavanda sul bordo, titolo maiuscolo spaziato con un trattino
+% viola, numero della slide in grande come filigrana
+\setbeamertemplate{frametitle}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[lavanda] (current page.north west) rectangle
+      ([xshift=0.32cm]current page.south west);
+    \node[anchor=north east,inner sep=0pt,text=lavanda,
+      font=\rw{thin}\fontsize{50}{50}\selectfont]
+      at ([xshift=-0.75cm,yshift=-0.35cm]current page.north east)
+      {\ifnum\value{framenumber}<10 0\fi\insertframenumber};
+  \end{tikzpicture}%
+  \vspace*{0.2cm}%
+  {\fontsize{6.5}{8}\selectfont\color{viola}\spaziato[250]{\insertframesubtitle}}\par
+  \vspace{0.06cm}%
+  {\rw{light}\fontsize{15}{18}\selectfont\spaziato[130]{\insertframetitle}}\par
+  \vspace{0.14cm}%
+  {\color{viola}\rule{1.1cm}{1.4pt}}%
+  \vspace*{0.05cm}}
+
+\setbeamertemplate{footline}{%
+  \hspace*{1.25cm}{\fontsize{5.5}{6}\selectfont\color{grigio}%
+    \spaziato[250]{Smart Sensor tramite Soft PLC}}%
+  \hfill{\fontsize{6.5}{7}\selectfont\color{viola}%
+    \insertframenumber\,\textcolor{grigio}{/\,\inserttotalframenumber}}%
+  \hspace*{1cm}\vspace*{0.45cm}}
+
+\setbeamertemplate{itemize item}{\raisebox{0.18ex}{\tikz\fill[viola] (0,0) circle (1.7pt);}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.2ex}{\tikz\draw[lilla,line width=0.7pt]
+  (0,0) circle (1.4pt);}}
+
+\renewcommand{\arraystretch}{1.3}
+\arrayrulecolor{lavanda}
+\graphicspath{{../collaudo/}}
+
+\newcommand{\reg}[1]{\texttt{\%#1}}
+\newcommand{\var}[1]{\texttt{#1}}
+\newcommand{\nota}{\tiny\color{grigio}}
+\newcommand{\intest}[1]{{\scriptsize\color{viola}\bfseries\spaziato[100]{#1}}}
+
+\tikzset{
+  ombra/.style={drop shadow={opacity=0.12,shadow xshift=0.5pt,shadow yshift=-0.6pt}},
+  passo/.style={draw=#1,fill=#1!10,line width=0.6pt,rounded corners=4pt,
+    align=center,minimum width=4.1cm,minimum height=0.56cm,inner sep=1.5pt,ombra},
+  passo/.default=grigio,
+  sotto/.style={font=\tiny,text=grigio},
+  scelta/.style={diamond,aspect=3,draw=grigio,fill=white,line width=0.6pt,
+    align=center,inner sep=0.5pt,ombra},
+  arr/.style={-{Stealth[length=2mm,width=1.6mm]},line width=0.8pt,draw=grigio,
+    rounded corners=4pt},
+  numero/.style={circle,fill=viola,text=white,inner sep=0pt,minimum size=0.62cm,
+    font=\rw{semibold}\scriptsize},
+}
+
+% Card di un obiettivo: posizione, numero, testo
+\newcommand{\obiettivo}[3]{%
+  \fill[lavchiaro,rounded corners=6pt] #1 rectangle ++(6.6,-0.95);
+  \node[numero] at ($#1+(0.55,-0.475)$) {#2};
+  \node[anchor=west,text width=5.4cm,font=\footnotesize,text=testo,align=left]
+    at ($#1+(1.0,-0.475)$) {#3};}
+
+% Indicatore circolare del T3: posizione, valore, grandezza, atteso
+\newcommand{\indicatore}[4]{%
+  \draw[lavanda,line width=3.2pt] #1 circle (0.7);
+  \draw[viola,line width=1.1pt] #1 circle (0.81);
+  \node[font=\rw{semibold}\small,text=viola] at #1 {#2};
+  \node[font=\scriptsize\bfseries,text=inchiostro] at ($#1+(0,-1.17)$) {#3};
+  \node[font=\tiny,text=grigio] at ($#1+(0,-1.5)$) {atteso #4};}
+
+% Immagine con un blocco rosa sfalsato dietro
+\newcommand{\immagine}[2]{%
+  \begin{tikzpicture}
+    \node[inner sep=0pt] (img) {\includegraphics[width=#1]{#2}};
+    \begin{scope}[on background layer]
+      \fill[rosa] ([xshift=0.28cm,yshift=-0.28cm]img.north west) rectangle
+        ([xshift=0.28cm,yshift=-0.28cm]img.south east);
+    \end{scope}
+  \end{tikzpicture}}
+
+% Valore grande con didascalia, per il T4
+\newcommand{\metrica}[2]{%
+  {\rw{light}\fontsize{24}{26}\selectfont\color{viola}#1}\\[0.1em]
+  {\scriptsize\color{testo}#2}}
+
+\definecolor{pcb}{RGB}{32,32,34}
+\definecolor{trimblu}{RGB}{40,100,190}
+\definecolor{corpores}{RGB}{222,196,150}
+\definecolor{filrosso}{RGB}{210,40,40}
+\definecolor{filnero}{RGB}{45,45,45}
+\definecolor{filgiallo}{RGB}{235,185,20}
+\definecolor{filverde}{RGB}{40,150,60}
+\newcommand{\filo}[2]{%
+  \draw[line width=2pt,#1!60!black,line cap=round] #2;
+  \draw[line width=1.4pt,#1,line cap=round] #2;}
+
+\title{Realizzazione di uno Smart Sensor tramite Soft PLC}
+\author{Leonardo Sivieri}
+\date{Dicembre 2026}
+
+\begin{document}
+
+% 1
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+  \begin{scope}[shift={(current page.south west)}]
+    % anello decorativo che esce dalla pagina e puntini
+    \draw[lavanda,line width=7pt] (15.7,8.75) circle (1.25);
+    \foreach \x in {0,1,2}
+      \foreach \y in {0,1,2}
+        \fill[lavanda] (14.2+\x*0.3,0.8+\y*0.3) circle (0.045);
+    % blocco rosa sfalsato e blocco lavanda con il titolo
+    \fill[rosa] (1.6,1.05) rectangle (11.6,7.45);
+    \fill[lavchiaro] (1.0,1.55) rectangle (11.0,7.95);
+    \node[anchor=north west,text=viola,font=\scriptsize]
+      at (1.75,7.3) {\spaziato[250]{Progetto 14\quad·\quad PLC e SCADA}};
+    \node[anchor=north west,align=left,text=inchiostro,inner sep=0pt] at (1.75,6.1) {%
+      {\rw{light}\fontsize{15}{18}\selectfont\spaziato[200]{Realizzazione di uno}}\\[0.25cm]
+      {\rw{extralight}\fontsize{27}{30}\selectfont\spaziato[90]{Smart Sensor}}\\[0.3cm]
+      {\rw{light}\fontsize{15}{18}\selectfont\spaziato[200]{tramite Soft PLC}}};
+    \fill[viola] (1.75,2.45) rectangle ++(1.2,0.05);
+    % colonna informazioni
+    \node[anchor=north west,align=left,text width=3.3cm,inner sep=0pt] at (12.3,6.6) {%
+      {\tiny\color{viola}\spaziato[250]{Studente}}\\[0.15em]
+      {\small\color{inchiostro}Leonardo Sivieri}\\
+      {\scriptsize\color{grigio}Matricola 723642}\\[1.1em]
+      {\tiny\color{viola}\spaziato[250]{Corso}}\\[0.15em]
+      {\small\color{inchiostro}PLC e SCADA}\\
+      {\scriptsize\color{grigio}Prof.\ Stefano Rinaldi}\\[1.1em]
+      {\tiny\color{viola}\spaziato[250]{Data}}\\[0.15em]
+      {\small\color{inchiostro}Dicembre 2026}};
+  \end{scope}
+\end{tikzpicture}
+\end{frame}
+
+% 2
+\begin{frame}{Obiettivi del progetto}{Introduzione}
+\centering
+\begin{tikzpicture}
+  \obiettivo{(0,0)}{01}{Soft PLC su ESP32, programmato con OpenPLC Editor}
+  \obiettivo{(0,-1.15)}{02}{Logica in Structured Text \mbox{(IEC 61131-3)}}
+  \obiettivo{(0,-2.3)}{03}{Acquisizione di un segnale analogico da un ingresso fisico (ADC)}
+  \obiettivo{(0,-3.45)}{04}{Filtraggio digitale con media mobile su 20 campioni}
+  \obiettivo{(6.95,0)}{05}{Statistiche sulla finestra: media, dev.\ standard,
+    massimo, minimo}
+  \obiettivo{(6.95,-1.15)}{06}{Esportazione dei risultati in rete con Modbus TCP}
+  \obiettivo{(6.95,-2.3)}{07}{Collaudo con cinque prove (T1--T5) e un client Python}
+  \fill[viola,rounded corners=6pt] (6.95,-3.45) rectangle ++(6.6,-0.95);
+  \node[anchor=west,text width=6.0cm,font=\footnotesize,text=white,align=left]
+    at (7.25,-3.925) {\textbf{Criterio:} la soluzione più semplice,
+    con ogni scelta motivata};
+\end{tikzpicture}
+\end{frame}
+
+% 3
+\begin{frame}{Architettura del sistema}{Progettazione}
+\begin{columns}[c]
+\begin{column}{0.64\textwidth}
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={fill=lavchiaro,rounded corners=5pt,align=center,minimum height=1cm,
+    inner sep=4pt,text=inchiostro},
+  fase/.style={draw=lavanda,fill=white,rounded corners=2pt,align=center,
+    minimum width=2.1cm,minimum height=0.55cm,font=\scriptsize},
+  arr/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=grigio},
+  node distance=6mm and 7mm]
+  \node[fase] (in) {lettura ingressi};
+  \node[fase,below=1.2mm of in] (prg) {programma ST};
+  \node[fase,below=1.2mm of prg] (out) {scrittura uscite};
+  \node[fase,below=1.2mm of out] (mb) {servizio Modbus};
+  \begin{scope}[on background layer]
+    \node[fill=lavanda!45,rounded corners=6pt,inner sep=6pt,fit=(in)(prg)(out)(mb),
+      label={[font=\tiny\bfseries,text=viola]above:\spaziato[120]{ESP32 -- runtime OpenPLC}}]
+      (esp) {};
+  \end{scope}
+  \node[box,left=17mm of in] (pot) {Trimmer\\10\,k$\Omega$};
+  \node[box,below=14mm of pot] (led) {LED};
+  \node[box,right=17mm of esp] (cli) {Client\\Python};
+  \draw[arr] (pot) -- node[above,font=\scriptsize]{GPIO34} (pot-|esp.west);
+  \draw[arr] (esp.east) -- node[above,font=\scriptsize]{Wi-Fi} node[below,font=\scriptsize]{TCP 502} (cli);
+  \draw[arr] (out.west) -| node[pos=0.3,above,font=\scriptsize]{GPIO25} (led.north);
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.34\textwidth}
+\footnotesize
+\begin{itemize}
+  \item ESP32 come piattaforma embedded
+  \item Runtime OpenPLC nel firmware
+  \item Ciclo di scansione ogni 100\,ms:
+  \begin{itemize}
+    \scriptsize
+    \item lettura ingressi
+    \item esecuzione del programma
+    \item scrittura uscite
+  \end{itemize}
+  \item Server Modbus TCP, servito tra un ciclo e l'altro
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 4
+\begin{frame}{Acquisizione hardware}{Realizzazione}
+\begin{columns}[c]
+\begin{column}{0.46\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.53,
+  pinlab/.style={font=\fontsize{4}{5}\selectfont\ttfamily,text=white,
+    inner sep=0pt,rotate=90},
+  bblab/.style={font=\fontsize{4}{5}\selectfont,text=black!55}]
+  % blocco rosa sfalsato dietro lo schema
+  \fill[rosa] (0.15,-3.45) rectangle (8.2,6.65);
+  % scheda ESP32-DevKitC a 38 pin, antenna a sinistra e USB a destra
+  \fill[pcb,rounded corners=2pt] (-0.4,3.7) rectangle (7.35,7.16);
+  \fill[black!65] (-0.25,4.75) rectangle (0.5,6.1);
+  \draw[yellow!70!brown,line width=0.5pt] (0.35,4.9) -- (-0.1,4.9) -- (-0.1,5.15)
+    -- (0.35,5.15) -- (0.35,5.4) -- (-0.1,5.4) -- (-0.1,5.65) -- (0.35,5.65)
+    -- (0.35,5.9) -- (-0.1,5.9);
+  \fill[gray!55,draw=gray!80,line width=0.4pt] (0.5,4.75) rectangle (3.5,6.1);
+  \node[font=\fontsize{4}{5}\selectfont\sffamily,text=black!75] at (2.0,5.43)
+    {ESP32-WROOM-32};
+  \node[font=\fontsize{4.5}{5}\selectfont\sffamily\bfseries,text=white] at (5.0,5.43)
+    {ESP32-DevKitC};
+  \foreach \y in {4.85,5.7}{
+    \fill[gray!70] (6.72,\y) rectangle ++(0.3,0.3);
+    \fill[black!80] (6.87,\y+0.15) circle (0.08);
+  }
+  \fill[gray!65,draw=gray!90,line width=0.4pt] (7.15,5.13) rectangle (7.7,5.73);
+  \foreach \l [count=\i] in {3V3,EN,VP,VN,34,35,32,33,25,26,27,14,12,GND,13,D2,D3,CMD,5V}{
+    \pgfmathsetmacro\x{1.0+(\i-1)*0.32}
+    \fill[black] (\x-0.12,3.88) rectangle ++(0.24,0.24);
+    \fill[yellow!60!brown] (\x,4.0) circle (0.055);
+    \node[pinlab,anchor=west] at (\x,4.17) {\l};
+  }
+  \foreach \l [count=\i] in {GND,23,22,TX,RX,21,GND,19,18,5,17,16,4,0,2,15,D1,D0,CLK}{
+    \pgfmathsetmacro\x{1.0+(\i-1)*0.32}
+    \fill[black] (\x-0.12,6.74) rectangle ++(0.24,0.24);
+    \fill[yellow!60!brown] (\x,6.86) circle (0.055);
+    \node[pinlab,anchor=east] at (\x,6.69) {\l};
+  }
+  % breadboard: binari in alto e in basso, righe a-e e f-j divise dal canale
+  \fill[white,draw=gray!45,rounded corners=2pt] (0.55,-2.95) rectangle (7.45,2.95);
+  \fill[gray!20] (0.55,-0.1) rectangle (7.45,0.1);
+  \draw[red!70,line width=0.6pt] (0.8,2.8) -- (7.3,2.8);
+  \draw[blue!70,line width=0.6pt] (0.8,2.08) -- (7.3,2.08);
+  \draw[blue!70,line width=0.6pt] (0.8,-2.08) -- (7.3,-2.08);
+  \draw[red!70,line width=0.6pt] (0.8,-2.8) -- (7.3,-2.8);
+  \foreach \c in {1,...,20}{
+    \pgfmathsetmacro\x{1.0+(\c-1)*0.32}
+    \foreach \y in {2.6,2.28,1.6,1.28,0.96,0.64,0.32,-0.32,-0.64,-0.96,-1.28,-1.6,
+        -2.28,-2.6}
+      \fill[black!45] (\x-0.045,\y-0.045) rectangle ++(0.09,0.09);
+  }
+  % trimmer: piedini in riga e, colonne 4-5-6 (cursore al centro)
+  \foreach \x in {1.96,2.28,2.60}
+    \draw[gray!60,line width=1.2pt] (\x,0.32) -- (\x,0.62);
+  \fill[trimblu,draw=trimblu!60!black,line width=0.4pt,rounded corners=1.5pt]
+    (1.80,0.58) rectangle (2.76,1.42);
+  \fill[white,draw=gray!60,line width=0.4pt] (2.28,1.0) circle (0.3);
+  \draw[gray!70,line width=1.2pt] (2.13,1.0) -- (2.43,1.0) (2.28,0.85) -- (2.28,1.15);
+  % resistenza 220 ohm (rosso, rosso, marrone, oro) fra le colonne 9 e 12
+  \draw[gray!60,line width=1pt] (3.56,1.28) -- (4.52,1.28);
+  \fill[corpores,draw=corpores!70!black,line width=0.3pt,rounded corners=1.5pt]
+    (3.72,1.17) rectangle (4.36,1.39);
+  \foreach \x/\b in {3.80/red!80!black,3.90/red!80!black,4.00/brown!80!black,
+      4.22/yellow!60!brown}
+    \fill[\b] (\x,1.17) rectangle ++(0.05,0.22);
+  % LED: anodo in colonna 12, catodo in colonna 13
+  \draw[gray!60,line width=1pt] (4.52,0.32) -- (4.52,0.55) (4.84,0.32) -- (4.84,0.55);
+  \fill[red!85,draw=red!55!black,line width=0.4pt] (4.68,0.78) circle (0.26);
+  \fill[white,opacity=0.6] (4.6,0.88) circle (0.06);
+  % fili
+  \filo{filrosso}{(1.0,4.0) -- (1.0,2.6)}
+  \filo{filnero}{(5.16,4.0) -- (5.16,2.28)}
+  \filo{filgiallo}{(2.28,4.0) -- (2.28,1.6)}
+  \filo{filverde}{(3.56,4.0) -- (3.56,1.6)}
+  \filo{filrosso}{(1.96,2.6) -- (1.96,1.6)}
+  \filo{filnero}{(2.60,2.28) -- (2.60,1.6)}
+  \filo{filnero}{(4.84,2.28) -- (4.84,1.6)}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.52\textwidth}
+\footnotesize
+\begin{itemize}
+  \item ESP32 DevKitC (WROOM-32), 5\,V via USB, in rete via Wi-Fi
+  \item Binari: \textcolor{filrosso}{\textbf{rosso}} 3V3,
+    \textcolor{filnero}{\textbf{nero}} GND
+  \item Trimmer 10\,k$\Omega$, cursore su \textbf{GPIO34}
+    (\textcolor{filgiallo!80!black}{\textbf{giallo}})
+  \begin{itemize}
+    \scriptsize
+    \item partitore già nel campo 0--3,3\,V: nessun adattamento
+    \item GPIO34 è sull'ADC1, l'ADC2 non va con il Wi-Fi
+  \end{itemize}
+  \item ADC a 12 bit $\times 16$: \reg{IW0} da 0 a 65520
+  \item LED e 220\,$\Omega$ su \textbf{GPIO25}
+    (\textcolor{filverde}{\textbf{verde}}): DAC, segue la media
+  \item Un campione ogni 100\,ms, finestra di 2\,s
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 5
+\begin{frame}[fragile]{Elaborazione del segnale}{Programma ST}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{6}{6.7}\selectfont\color{inchiostro}]
+(* buffer circolare: si sovrascrive il campione più vecchio *)
+Buffer[Index] := Sample;
+Index := Index + 1;
+IF Index >= 20 THEN Index := 0; END_IF;
+IF Count < 20 THEN Count := Count + 1; END_IF;
+(* media, massimo e minimo in una sola scansione *)
+Sum := 0.0;  MaxV := Buffer[0];  MinV := Buffer[0];
+FOR i := 0 TO Count - 1 DO
+    Sum := Sum + UINT_TO_REAL(Buffer[i]);
+    IF Buffer[i] > MaxV THEN MaxV := Buffer[i]; END_IF;
+    IF Buffer[i] < MinV THEN MinV := Buffer[i]; END_IF;
+END_FOR;
+Mean := Sum / INT_TO_REAL(Count);
+(* deviazione standard campionaria, divisore N-1 *)
+Variance := 0.0;
+FOR i := 0 TO Count - 1 DO
+    Variance := Variance + (UINT_TO_REAL(Buffer[i]) - Mean) *
+                           (UINT_TO_REAL(Buffer[i]) - Mean);
+END_FOR;
+IF Count > 1 THEN
+    Sigma := SQRT(Variance / INT_TO_REAL(Count - 1));
+ELSE
+    Sigma := 0.0;
+END_IF;
+\end{lstlisting}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item Buffer di 20 campioni: una scrittura per ciclo, nessuno spostamento
+  \item All'avvio si usano i campioni presenti (\var{Count} da 1 a 20)
+  \item Somma in \texttt{REAL} esatta: al massimo $1\,310\,400 < 2^{24}$
+  \item Risultati arrotondati a \texttt{UINT}: errore $\le 0{,}5$ unità
+  \item \var{TestMode} = 1: sequenza nota al posto dell'ADC
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 6
+\begin{frame}{Modello software OpenPLC}{Runtime}
+\begin{columns}[c]
+\begin{column}{0.5\textwidth}
+\centering
+\scalebox{0.85}{%
+\begin{tikzpicture}[font=\scriptsize,node distance=2mm]
+  \node[scelta] (dec) {trascorsi\\100\,ms?};
+  \node[passo,below=2.4mm of dec] (lr) {\texttt{last\_run += 100\,ms}\\
+    {\nota{}scadenza a passo fisso}};
+  \node[passo=lilla,below=5.5mm of lr] (in) {\texttt{updateInputBuffers()}\\
+    {\nota\reg{IW0} $\leftarrow$ ADC (GPIO34)}};
+  \node[passo=viola,below=of in] (run) {\texttt{run()}\\
+    {\nota{}programma \texttt{main} (ST $\to$ C++)}};
+  \node[passo=lilla,below=of run] (out) {\texttt{updateOutputBuffers()}\\
+    {\nota\reg{QW0} $\rightarrow$ DAC (GPIO25)}};
+  \node[passo=orchidea,below=3.5mm of out] (mb) {\texttt{modbusTask()}\\
+    {\nota{}risponde alle richieste del client}};
+  \begin{scope}[on background layer]
+    \node[fill=lavchiaro,rounded corners=6pt,inner xsep=6pt,
+      inner ysep=5pt,fit=(in)(out),
+      label={[font=\tiny\ttfamily,text=viola,anchor=south west,
+        inner sep=1.5pt]north west:runtime\_plc\_cycle()}] (ciclo) {};
+  \end{scope}
+  \draw[arr] (dec) -- node[right,sotto]{sì} (lr);
+  \draw[arr] (lr) -- (in);
+  \draw[arr] (in) -- (run);
+  \draw[arr] (run) -- (out);
+  \draw[arr] (out) -- (mb);
+  \draw[arr] (mb.east) -- ++(0.45,0) |- (dec.east);
+  \draw[arr] (dec.west) -- ++(-0.55,0) |- ([yshift=3.5mm]dec.north) -- (dec.north);
+  \node[sotto,above left=0pt and 0.5pt] at (dec.west) {no};
+\end{tikzpicture}}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item Programma ST tradotto in C++ e compilato insieme al firmware
+  \item Scheduler cooperativo: i passi si eseguono uno dopo l'altro, senza
+    parallelismo
+  \item Modbus non cade mai a metà ciclo: i registri letti insieme sono coerenti
+  \item Scadenze a passi fissi: un ciclo in ritardo non sposta i successivi
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 7
+\begin{frame}{Comunicazione e verifica}{Modbus TCP}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\footnotesize
+\begin{tabular}{@{}clll@{}}
+\rowcolor{lavchiaro}
+\intest{HR} & \intest{PLC} & \intest{Variabile} & \intest{Accesso} \\
+0 & \reg{QW0} & \var{Led\_OUT} & R \\
+1 & \reg{MW0} & \var{LastSample} & R \\
+2 & \reg{MW1} & \var{MeanValue} & R \\
+3 & \reg{MW2} & \var{StdDev} & R \\
+4 & \reg{MW3} & \var{MaxValue} & R \\
+5 & \reg{MW4} & \var{MinValue} & R \\
+6 & \reg{MW5} & \var{TestMode} & \textcolor{viola}{\textbf{R/W}} \\
+\specialrule{1.2pt}{0pt}{0pt}
+\end{tabular}
+
+\vspace{0.5em}
+{\scriptsize\color{grigio}Porta 502, slave 1.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item ESP32 come server Modbus TCP
+  \item Un registro \texttt{UINT} per valore: nessun problema di ordine delle parole
+  \item Lettura FC03, scrittura di \var{TestMode} con FC06
+  \item Client Python (\texttt{pymodbus}): monitoraggio con CSV, prove T3 e T4,
+    grafici
+  \item Conversione in volt nel client:\\
+    $V = \text{valore} \times 3{,}3 / 65520$
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 8
+\begin{frame}{Acquisizione analogica}{Collaudo\enspace·\enspace T1}
+\begin{itemize}
+  \item T1-B, livelli noti: fine corsa basso 0, metà 29565, fine corsa alto 65520
+  \item T1-A, confronto con un multimetro sullo stesso punto:
+\end{itemize}
+
+\vspace{0.5em}
+\centering
+\footnotesize
+\begin{tabular}{@{}cccc@{}}
+\rowcolor{lavchiaro}
+\intest{Multimetro} & \intest{Letto dal PLC} & \intest{Errore} &
+  \intest{Incertezza strumento} \\
+0,49--0,50\,V & 0,369\,V & $-0{,}126$\,V & $\pm 0{,}054$\,V \\
+1,64--1,65\,V & 1,528\,V & $-0{,}117$\,V & $\pm 0{,}063$\,V \\
+2,49--2,50\,V & 2,382\,V & $-0{,}113$\,V & $\pm 0{,}070$\,V \\
+\specialrule{1.2pt}{0pt}{0pt}
+\end{tabular}
+
+\vspace{0.6em}
+\raggedright
+\small
+\begin{itemize}
+  \item Errore costante di circa $-0{,}12$\,V, oltre l'incertezza: viene dall'ADC
+  \item Agli estremi l'ADC non è lineare: sotto 0,13\,V legge 0, satura prima di 3,3\,V
+\end{itemize}
+\end{frame}
+
+% 9
+\begin{frame}{Media mobile}{Collaudo\enspace·\enspace T2}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\immagine{0.93\linewidth}{t2.png}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item Gradino da fine corsa basso a fine corsa alto e ritorno
+  \item Rampa attesa 1,9\,s; misurati 1,95\,s in salita e 1,89\,s in discesa
+  \item A metà corsa il campione varia di 1184 unità, la media di 83
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 10
+\begin{frame}{Calcolo e Modbus}{Collaudo\enspace·\enspace T3 e T4}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\intest{T3 \quad sequenza nota 1000..20000}
+
+\vspace{0.9em}
+\begin{tikzpicture}
+  \indicatore{(0,0)}{10500}{Media}{10500}
+  \indicatore{(1.9,0)}{5916}{Dev.\ std.\ ($N-1$)}{5916}
+  \indicatore{(3.8,0)}{20000}{Massimo}{20000}
+  \indicatore{(5.7,0)}{1000}{Minimo}{1000}
+\end{tikzpicture}
+
+\vspace{0.8em}
+{\small 5 letture su 5 corrette; con $N$ la dev.\ std.\ sarebbe 5766.}
+\end{column}
+\begin{column}{0.38\textwidth}
+\intest{T4 \quad lettura da PC in rete}
+
+\vspace{0.9em}
+\metrica{7/7}{registri accessibili e nella posizione prevista}
+
+\vspace{0.7em}
+\metrica{198/198}{letture corrette}
+
+\vspace{0.7em}
+\metrica{100,10\,ms}{periodo medio: 199 cicli in 19,920\,s (+0,1\,\%)}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 11
+\begin{frame}{Funzionamento integrato}{Collaudo\enspace·\enspace T5}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\immagine{0.93\linewidth}{t5.png}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item Trimmer $\to$ PLC $\to$ Modbus $\to$ client in una sola sessione
+  \item 9,9 letture al secondo, nessun errore
+  \item La media segue con 0,6--1,0\,s di ritardo (atteso 0,95\,s)
+  \item Multimetro 1,66--1,67\,V, PLC 1,550\,V, previsto dal T1 1,547\,V
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 12
+{\setbeamertemplate{footline}{%
+  \hfill{\fontsize{6.5}{7}\selectfont\color{viola}%
+    \insertframenumber\,\textcolor{grigio}{/\,\inserttotalframenumber}}%
+  \hspace*{1cm}\vspace*{0.45cm}}
+\begin{frame}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[viola] (current page.north west) rectangle ([xshift=5.6cm]current page.south west);
+  \draw[white,opacity=0.18,line width=5pt] ([xshift=4.9cm,yshift=1.3cm]current page.south west)
+    circle (1.4);
+  \node[anchor=north west,text=white,font=\fontsize{6.5}{8}\selectfont,inner sep=0pt]
+    at ([xshift=0.75cm,yshift=-0.95cm]current page.north west)
+    {\spaziato[250]{Fine}};
+  \node[anchor=north west,text=white,inner sep=0pt]
+    at ([xshift=0.75cm,yshift=-1.3cm]current page.north west)
+    {\rw{light}\fontsize{15}{18}\selectfont\spaziato[110]{Conclusioni}};
+  \fill[white] ([xshift=0.75cm,yshift=-2.0cm]current page.north west) rectangle ++(1.1,-0.05);
+  \node[anchor=north west,text=white,text width=4.2cm,align=left,inner sep=0pt]
+    at ([xshift=0.75cm,yshift=-3.1cm]current page.north west)
+    {\rw{light}\fontsize{14}{19}\selectfont Sistema adatto\\alla prototipazione\\e alla didattica};
+\end{tikzpicture}
+\begin{columns}[c]
+\begin{column}{0.34\textwidth}
+\end{column}
+\begin{column}{0.62\textwidth}
+\small
+\begin{itemize}
+  \item ESP32 efficace come Soft PLC a basso costo
+  \item OpenPLC semplifica lo sviluppo secondo \mbox{IEC 61131-3}
+  \item Calcolo esatto (T3) e tempistica rispettata (T2, T4)
+  \item Limiti:
+  \begin{itemize}
+    \footnotesize
+    \item accuratezza dell'ADC non tarato, circa $-0{,}12$\,V
+    \item runtime non hard real-time, variabilità del singolo ciclo non misurata
+    \item Modbus TCP senza autenticazione
+  \end{itemize}
+  \item Sviluppi: correzione lineare a due punti; un'uscita digitale invertita a ogni
+    ciclo, da osservare all'oscilloscopio
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+}
+
+\end{document}
