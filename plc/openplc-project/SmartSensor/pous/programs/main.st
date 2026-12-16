@@ -1,6 +1,6 @@
 PROGRAM main
 VAR
-	AI_Raw : uint AT %IW0; (* Ingresso ADC *)
+	AI_Raw : uint AT %IW0; (* Tensione del trimmer, GPIO34 *)
 	Led_OUT : uint AT %QW0; (* LED su GPIO25 (DAC1): mostra la media mobile *)
 	LastSample : uint AT %MW0; (* HR1: ultimo campione (ADC o sequenza di test), prima del filtraggio *)
 	MeanValue : uint AT %MW1; (* HR2: media mobile sugli ultimi 20 campioni *)
@@ -16,7 +16,7 @@ VAR
 	TestSeq : ARRAY[0..19] OF UINT := [11000, 4000, 17000, 8000, 1000, 14000, 20000, 6000, 12000, 3000,
 	                                   18000, 9000, 15000, 2000, 7000, 19000, 5000, 13000, 10000, 16000];
 	Sample : uint;
-	Buffer : ARRAY[0..19] OF UINT; (* Buffer per media mobile *)
+	Buffer : ARRAY[0..19] OF UINT; (* Ultimi 20 campioni (finestra circolare) *)
 	Index : int := 0;
 	Count : int := 0;
 	Sum : real;
