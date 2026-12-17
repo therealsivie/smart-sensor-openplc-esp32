@@ -1,0 +1,815 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[skip=0.5\baselineskip]{parskip}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{icomma}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\usepackage[hidelinks]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.15}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.8}
+
+\graphicspath{{../collaudo/}}
+
+\lstdefinelanguage{ST}{
+  morekeywords={PROGRAM,END_PROGRAM,VAR,END_VAR,IF,THEN,ELSE,END_IF,FOR,TO,DO,
+    END_FOR,AT,ARRAY,OF,UINT,INT,REAL,SQRT,UINT_TO_REAL,INT_TO_REAL,REAL_TO_UINT},
+  sensitive=false,
+  morecomment=[s]{(*}{*)},
+}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\bfseries\color{blue!60!black},
+  commentstyle=\itshape\color{black!55},
+  stringstyle=\color{green!35!black},
+  columns=fullflexible,
+  keepspaces=true,
+  tabsize=4,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{black!25},
+  numbers=left,
+  numberstyle=\tiny\color{black!45},
+  xleftmargin=1.5em,
+  literate={à}{{\`a}}1 {è}{{\`e}}1 {é}{{\'e}}1 {ì}{{\`i}}1 {ò}{{\`o}}1 {ù}{{\`u}}1,
+}
+
+\newcommand{\reg}[1]{\texttt{\%#1}}
+\newcommand{\var}[1]{\texttt{#1}}
+
+\begin{document}
+
+\pagenumbering{Alph}
+\begin{titlepage}
+\centering
+\vspace*{0.5cm}
+{\large Relazione del progetto\par}
+\vspace{0.6cm}
+{\LARGE\bfseries Realizzazione di uno Smart Sensor\\[0.2em] tramite Soft PLC\par}
+\vspace{0.6cm}
+{\large Corso di PLC e SCADA\par}
+{Prof.\ Stefano Rinaldi\par}
+\vspace{0.8cm}
+{\large Leonardo Sivieri\par}
+{Matricola 723642\par}
+\vspace{0.2cm}
+{Dicembre 2026\par}
+\vspace{0.8cm}
+\begin{minipage}{0.8\textwidth}
+\tableofcontents
+\end{minipage}
+\end{titlepage}
+\pagenumbering{arabic}
+
+% =====================================================================
+\section{Obiettivi e fasi del lavoro}
+
+Il progetto ha come obiettivo la realizzazione di uno \textbf{Smart Sensor} basato su
+\textbf{Soft PLC}, eseguito su un microcontrollore ESP32 con l'ambiente di sviluppo OpenPLC.
+Lo scopo è acquisire un segnale analogico, elaborarlo con un filtro numerico e rendere
+disponibili i risultati tramite il protocollo \textbf{Modbus TCP}, molto diffuso nei
+sistemi SCADA e di supervisione industriale.
+
+Il lavoro si è svolto nelle fasi seguenti:
+\begin{itemize}
+  \item configurazione dell'ESP32 come Soft PLC;
+  \item costruzione di un circuito analogico di prova con un trimmer;
+  \item implementazione in linguaggio ST di:
+    \begin{itemize}
+      \item acquisizione analogica con periodo di 100\,ms,
+      \item filtro a media mobile su 20 campioni,
+      \item calcolo di deviazione standard, massimo e minimo;
+    \end{itemize}
+  \item pubblicazione dei dati su registri Modbus TCP;
+  \item verifica del funzionamento con un client Python e collaudo con
+    le cinque prove T1--T5 della traccia.
+\end{itemize}
+
+In ogni scelta si è cercata \textbf{la soluzione più semplice} che coprisse i requisiti
+della traccia: a parità di risultato, meno componenti e meno codice. Il motivo di
+ogni scelta è spiegato nel punto in cui la scelta compare.
+
+\clearpage
+% =====================================================================
+\section{La piattaforma: OpenPLC su ESP32}\label{sec:softplc}
+
+OpenPLC è una piattaforma \emph{open-source}, conforme alla norma IEC 61131-3, che
+consente di realizzare un controllore logico programmabile su sistemi embedded.
+Supporta i principali linguaggi dell'automazione industriale, tra cui Structured
+Text (ST), Ladder Diagram (LD), Function Block Diagram (FBD) e Sequential Function
+Chart (SFC), così da sviluppare applicazioni in linea con la pratica industriale. Per questo progetto è stato scelto lo \textbf{Structured Text}, perché
+l'elaborazione richiesta, fatta di cicli su un array, somme e una radice quadrata,
+si scrive in modo naturale in un linguaggio testuale e risulterebbe macchinosa in
+Ladder.
+
+Come piattaforma è stato usato un \textbf{ESP32 WROOM}: ha un ADC integrato, è supportato
+dall'Editor e ha il Wi-Fi, quindi può fare da server Modbus TCP senza altro
+hardware. Un Raspberry Pi avrebbe richiesto un convertitore esterno, perché non ha
+ingressi analogici. Il programma è scritto in OpenPLC Editor~4.4.0, dove si
+configurano anche la mappatura dei pin, il task e il server Modbus; l'Editor
+traduce lo Structured Text in C++, lo compila insieme al firmware del runtime e
+carica il risultato sulla scheda via USB. Il progetto ha un solo task periodico,
+\texttt{T\#100ms}, che esegue un solo \texttt{PROGRAM}.
+
+In questo progetto OpenPLC gira su un ESP32. Il sistema non adotta un modello
+concorrente con task paralleli, ma un'esecuzione sequenziale gestita da uno
+\emph{scheduler} cooperativo.
+
+Il funzionamento del sistema è scandito da un ciclo periodico, fissato dal tempo di
+scansione (\emph{scan cycle}) e misurato con la funzione \texttt{micros()}. A ogni
+periodo uno scheduler esegue in sequenza le varie funzioni del sistema. Il ciclo PLC
+vero e proprio è svolto dalla funzione \texttt{runtime\_plc\_cycle()}, che chiama:
+\begin{itemize}
+  \item \texttt{updateInputBuffers()} -- lettura degli ingressi;
+  \item il metodo \texttt{run()} del programma -- esecuzione della logica utente;
+  \item \texttt{updateOutputBuffers()} -- aggiornamento delle uscite.
+\end{itemize}
+Questa sequenza ricalca il modello classico dei PLC industriali:
+\[
+  \text{Input Scan} \;\rightarrow\; \text{Logic Execution} \;\rightarrow\;
+  \text{Output Update}
+\]
+
+Lo scheduler esegue anche altre funzioni, tra cui la gestione della comunicazione
+Modbus. In particolare, terminato il ciclo PLC, viene chiamata la funzione
+\texttt{modbusTask()}, che serve le richieste dei client leggendo e scrivendo
+direttamente le variabili del PLC associate ai registri.
+
+L'esecuzione è quindi \textbf{del tutto sequenziale}: il ciclo PLC e la gestione della
+comunicazione non avvengono in parallelo, ma uno dopo l'altro nello stesso giro dello
+scheduler. Inoltre, se tra due cicli consecutivi resta abbastanza tempo (almeno
+10\,ms), la funzione \texttt{modbusTask()} può essere chiamata una seconda volta,
+rendendo il sistema più reattivo.
+
+Questa organizzazione ha una conseguenza utile: \textbf{una richiesta Modbus non può mai
+cadere a metà di un ciclo}. Se il client legge più registri con una sola richiesta,
+riceve valori calcolati nello stesso ciclo e quindi coerenti fra loro. Il firmware
+fissa inoltre le scadenze dei cicli a passi costanti
+(\texttt{last\_run += scan\_cycle}): un ciclo partito in ritardo non sposta i
+successivi, e il periodo medio resta quello nominale.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw,rounded corners=2pt,align=center,minimum height=1.1cm,inner sep=4pt},
+  fase/.style={draw,fill=black!5,align=center,minimum width=2.1cm,minimum height=0.6cm,font=\footnotesize},
+  arr/.style={-{Stealth[length=2mm]},thick},
+  node distance=6mm and 7mm]
+  \node[fase] (in) {lettura ingressi};
+  \node[fase,below=1.5mm of in] (prg) {programma ST};
+  \node[fase,below=1.5mm of prg] (out) {scrittura uscite};
+  \node[fase,below=1.5mm of out] (mb) {servizio Modbus};
+  \node[draw,rounded corners=3pt,inner sep=5pt,fit=(in)(prg)(out)(mb),
+        label={[font=\small]above:ESP32 WROOM -- runtime OpenPLC}] (esp) {};
+  \node[box,left=20mm of in] (pot) {Trimmer\\10\,k$\Omega$\\3V3 -- GND};
+  \node[box,below=16mm of pot] (led) {LED};
+  \node[box,right=16mm of esp] (cli) {Client Python\\(PC in rete)\\\texttt{pymodbus}};
+  \draw[arr] (pot) -- node[above,font=\footnotesize]{GPIO34} node[below,font=\footnotesize]{\reg{IW0}} (pot-|esp.west);
+  \draw[arr] (esp.east) -- node[above,font=\footnotesize]{Wi-Fi} node[below,font=\footnotesize]{TCP 502} (cli);
+  \draw[arr] (out.west) -| node[pos=0.3,above,font=\footnotesize]{GPIO25, \reg{QW0}} (led.north);
+  \draw[arr,dashed] (mb.east) to[out=0,in=-90] ([xshift=-2mm]esp.east);
+\end{tikzpicture}
+\caption{Architettura del sistema. Il runtime ripete in sequenza le quattro fasi del
+ciclo, una volta ogni 100\,ms; il servizio Modbus risponde al client fra un ciclo e
+il successivo.}
+\label{fig:architettura}
+\end{figure}
+
+Questa organizzazione non si vede a livello di programmazione IEC 61131-3: è stata
+ricavata leggendo il sorgente del firmware che l'Editor compila per la scheda. Il
+meccanismo di \emph{transpiling}\footnote{Il
+\emph{transpiling}, o compilazione \emph{source-to-source}, traduce un programma
+da un linguaggio a un altro di livello simile, invece che direttamente in codice
+macchina. Nell'Editor~4.4 il compilatore STruC++ traduce lo Structured Text in
+C++; la toolchain dell'ESP32 compila poi quel C++ in codice macchina, insieme al
+firmware del runtime.} nasconde al programmatore la complessità
+dell'implementazione, così che possa concentrarsi sulla logica di controllo senza
+occuparsi direttamente dello scheduling e della comunicazione.
+
+Rispetto a un PLC industriale tradizionale, in cui tutte le operazioni sono
+strettamente legate a un unico ciclo deterministico, questa architettura offre più
+flessibilità ma dipende dal tempo di esecuzione delle singole funzioni. Wi-Fi e Modbus condividono il processore con il programma,
+quindi il singolo ciclo può partire un po' più tardi del previsto: il sistema è
+\textbf{meno deterministico}, ma resta adatto alla prototipazione e allo sviluppo.
+
+\clearpage
+% =====================================================================
+\section{Circuito e componenti}\label{sec:hardware}
+
+Il sistema è stato realizzato con una piattaforma embedded basata su ESP32
+DevKitC, usata come nodo di acquisizione ed elaborazione del segnale
+analogico. L'hardware impiegato comprende:
+\begin{itemize}
+  \item ESP32 DevKitC a 38 pin, con modulo ESP32-WROOM-32;
+  \item trimmer da 10\,k$\Omega$, che fa da generatore di tensione variabile;
+  \item LED con resistenza di limitazione da 220\,$\Omega$;
+  \item alimentazione a 5\,V dalla porta USB;
+  \item connessione Wi-Fi per la pubblicazione dei dati con il protocollo Modbus TCP;
+  \item PC sulla stessa rete, con il client Python;
+  \item multimetro Duratool D03144, usato solo nel collaudo come riferimento
+    indipendente.
+\end{itemize}
+
+Il trimmer permette di generare un segnale analogico variabile, usato come
+ingresso del Soft PLC. Il segnale viene acquisito dall'ADC dell'ESP32,
+elaborato con un algoritmo di filtraggio e poi reso disponibile in rete.
+
+Il cursore del trimmer è collegato a \textbf{GPIO34}, che appartiene all'\textbf{ADC1}. La scelta del
+pin non è indifferente: l'ADC2 è usato dalla radio e non si può leggere mentre il
+Wi-Fi è attivo, e qui il Wi-Fi serve sempre, per il Modbus TCP. La traccia indica
+come opportuno un circuito di adattamento del segnale; in questo caso non è stato
+aggiunto, perché il partitore è già adattato all'ingresso per costruzione e il
+rumore residuo, piccolo, è proprio ciò che il filtro deve ridurre.
+
+\subsection{Collegamenti elettrici}
+
+Il trimmer è collegato come partitore di tensione tra 3V3 e GND e fornisce un
+segnale compreso tra 0 e 3,3\,V, compatibile con l'ingresso analogico dell'ESP32.
+Questo segnale è la variabile di ingresso a cui si applica il
+filtraggio a media mobile. Per lo stesso motivo \textbf{il trimmer non va mai collegato a
+5\,V}: a fine corsa porterebbe sul pin una tensione che l'ESP32 non tollera.
+
+La Figura~\ref{fig:breadboard} mostra il montaggio su \emph{breadboard} e la
+Figura~\ref{fig:collegamenti} lo stesso circuito come schema elettrico.
+
+\begin{figure}[htbp]
+\centering
+\definecolor{pcb}{RGB}{32,32,34}
+\definecolor{trimblu}{RGB}{40,100,190}
+\definecolor{corpores}{RGB}{222,196,150}
+\definecolor{filrosso}{RGB}{210,40,40}
+\definecolor{filnero}{RGB}{45,45,45}
+\definecolor{filgiallo}{RGB}{235,185,20}
+\definecolor{filverde}{RGB}{40,150,60}
+\newcommand{\filo}[2]{%
+  \draw[line width=2.6pt,#1!60!black,line cap=round] #2;
+  \draw[line width=1.8pt,#1,line cap=round] #2;}
+\begin{tikzpicture}[scale=0.8,
+  pinlab/.style={font=\fontsize{4.5}{5}\selectfont\ttfamily,text=white,
+    inner sep=0pt,rotate=90},
+  bblab/.style={font=\fontsize{4.5}{5}\selectfont,text=black!55}]
+  % scheda ESP32-DevKitC a 38 pin, antenna a sinistra e USB a destra
+  \fill[pcb,rounded corners=2pt] (-0.4,3.7) rectangle (7.35,7.16);
+  \fill[black!65] (-0.25,4.75) rectangle (0.5,6.1);
+  \draw[yellow!70!brown,line width=0.5pt] (0.35,4.9) -- (-0.1,4.9) -- (-0.1,5.15)
+    -- (0.35,5.15) -- (0.35,5.4) -- (-0.1,5.4) -- (-0.1,5.65) -- (0.35,5.65)
+    -- (0.35,5.9) -- (-0.1,5.9);
+  \fill[gray!55,draw=gray!80,line width=0.4pt] (0.5,4.75) rectangle (3.5,6.1);
+  \node[font=\fontsize{5}{6}\selectfont\sffamily,text=black!75] at (2.0,5.43)
+    {ESP32-WROOM-32};
+  \node[font=\fontsize{5.5}{6}\selectfont\sffamily\bfseries,text=white] at (5.0,5.43)
+    {ESP32-DevKitC};
+  \foreach \y in {4.85,5.7}{
+    \fill[gray!70] (6.72,\y) rectangle ++(0.3,0.3);
+    \fill[black!80] (6.87,\y+0.15) circle (0.08);
+  }
+  \fill[gray!65,draw=gray!90,line width=0.4pt] (7.15,5.13) rectangle (7.7,5.73);
+  \foreach \l [count=\i] in {3V3,EN,VP,VN,34,35,32,33,25,26,27,14,12,GND,13,D2,D3,CMD,5V}{
+    \pgfmathsetmacro\x{1.0+(\i-1)*0.32}
+    \fill[black] (\x-0.12,3.88) rectangle ++(0.24,0.24);
+    \fill[yellow!60!brown] (\x,4.0) circle (0.055);
+    \node[pinlab,anchor=west] at (\x,4.17) {\l};
+  }
+  \foreach \l [count=\i] in {GND,23,22,TX,RX,21,GND,19,18,5,17,16,4,0,2,15,D1,D0,CLK}{
+    \pgfmathsetmacro\x{1.0+(\i-1)*0.32}
+    \fill[black] (\x-0.12,6.74) rectangle ++(0.24,0.24);
+    \fill[yellow!60!brown] (\x,6.86) circle (0.055);
+    \node[pinlab,anchor=east] at (\x,6.69) {\l};
+  }
+  % breadboard: binari in alto e in basso, righe a-e e f-j divise dal canale
+  \fill[gray!6,draw=gray!45,rounded corners=2pt] (0.55,-2.95) rectangle (7.45,2.95);
+  \fill[gray!20] (0.55,-0.1) rectangle (7.45,0.1);
+  \draw[red!70,line width=0.6pt] (0.8,2.8) -- (7.3,2.8);
+  \draw[blue!70,line width=0.6pt] (0.8,2.08) -- (7.3,2.08);
+  \draw[blue!70,line width=0.6pt] (0.8,-2.08) -- (7.3,-2.08);
+  \draw[red!70,line width=0.6pt] (0.8,-2.8) -- (7.3,-2.8);
+  \foreach \y/\s in {2.6/+,2.28/-,-2.28/-,-2.6/+}
+    \node[bblab] at (0.74,\y) {$\s$};
+  \foreach \y/\r in {1.6/a,1.28/b,0.96/c,0.64/d,0.32/e,-0.32/f,-0.64/g,-0.96/h,
+      -1.28/i,-1.6/j}{
+    \node[bblab] at (0.74,\y) {\r};
+    \node[bblab] at (7.3,\y) {\r};
+  }
+  \foreach \c in {1,5,10,15,20}
+    \node[bblab] at (1.0+\c*0.32-0.32,-1.86) {\c};
+  \foreach \c in {1,...,20}{
+    \pgfmathsetmacro\x{1.0+(\c-1)*0.32}
+    \foreach \y in {2.6,2.28,1.6,1.28,0.96,0.64,0.32,-0.32,-0.64,-0.96,-1.28,-1.6,
+        -2.28,-2.6}
+      \fill[black!45] (\x-0.045,\y-0.045) rectangle ++(0.09,0.09);
+  }
+  % trimmer: piedini in riga e, colonne 4-5-6 (cursore al centro)
+  \foreach \x in {1.96,2.28,2.60}
+    \draw[gray!60,line width=1.2pt] (\x,0.32) -- (\x,0.62);
+  \fill[trimblu,draw=trimblu!60!black,line width=0.4pt,rounded corners=1.5pt]
+    (1.80,0.58) rectangle (2.76,1.42);
+  \fill[white,draw=gray!60,line width=0.4pt] (2.28,1.0) circle (0.3);
+  \draw[gray!70,line width=1.2pt] (2.13,1.0) -- (2.43,1.0) (2.28,0.85) -- (2.28,1.15);
+  % resistenza 220 ohm (rosso, rosso, marrone, oro) fra le colonne 9 e 12
+  \draw[gray!60,line width=1pt] (3.56,1.28) -- (4.52,1.28);
+  \fill[corpores,draw=corpores!70!black,line width=0.3pt,rounded corners=1.5pt]
+    (3.72,1.17) rectangle (4.36,1.39);
+  \foreach \x/\b in {3.80/red!80!black,3.90/red!80!black,4.00/brown!80!black,
+      4.22/yellow!60!brown}
+    \fill[\b] (\x,1.17) rectangle ++(0.05,0.22);
+  % LED: anodo in colonna 12, catodo in colonna 13
+  \draw[gray!60,line width=1pt] (4.52,0.32) -- (4.52,0.55) (4.84,0.32) -- (4.84,0.55);
+  \fill[red!85,draw=red!55!black,line width=0.4pt] (4.68,0.78) circle (0.26);
+  \fill[white,opacity=0.6] (4.6,0.88) circle (0.06);
+  % fili
+  \filo{filrosso}{(1.0,4.0) -- (1.0,2.6)}
+  \filo{filnero}{(5.16,4.0) -- (5.16,2.28)}
+  \filo{filgiallo}{(2.28,4.0) -- (2.28,1.6)}
+  \filo{filverde}{(3.56,4.0) -- (3.56,1.6)}
+  \filo{filrosso}{(1.96,2.6) -- (1.96,1.6)}
+  \filo{filnero}{(2.60,2.28) -- (2.60,1.6)}
+  \filo{filnero}{(4.84,2.28) -- (4.84,1.6)}
+  % legenda
+  \begin{scope}[font=\footnotesize]
+    \filo{filrosso}{(8.1,2.6) -- (8.7,2.6)}
+    \node[anchor=west] at (8.85,2.6) {3V3 $\rightarrow$ binario $+$};
+    \filo{filnero}{(8.1,2.0) -- (8.7,2.0)}
+    \node[anchor=west] at (8.85,2.0) {GND $\rightarrow$ binario $-$};
+    \filo{filgiallo}{(8.1,1.4) -- (8.7,1.4)}
+    \node[anchor=west] at (8.85,1.4) {GPIO34 $\rightarrow$ cursore del trimmer};
+    \filo{filverde}{(8.1,0.8) -- (8.7,0.8)}
+    \node[anchor=west] at (8.85,0.8) {GPIO25 $\rightarrow$ resistenza e LED};
+    \node[anchor=west,align=left] at (8.05,-0.3)
+      {Trimmer 10\,k$\Omega$, resistenza 220\,$\Omega$,\\
+       LED con il catodo verso il binario $-$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Montaggio su breadboard con la scheda ESP32-DevKitC a 38 pin, alimentata
+dalla USB. Il binario $+$ è collegato a 3V3 e il binario $-$ a GND; il cursore del
+trimmer va a GPIO34, mentre GPIO25 pilota il LED attraverso la resistenza.}
+\label{fig:breadboard}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small,
+  pin/.style={font=\footnotesize\ttfamily,anchor=west},
+  wire/.style={thick},
+  dot/.style={circle,fill,inner sep=1.2pt}]
+  % ESP32
+  \draw[thick,rounded corners=3pt] (0,0) rectangle (3.2,4.2);
+  \node[align=center,font=\small\bfseries] at (2.1,2.1) {ESP32\\WROOM};
+  \foreach \y/\n in {3.6/3V3, 2.6/GPIO34, 1.4/GPIO25, 0.6/GND}{
+    \node[pin] at (0.05,\y) {\n};
+    \coordinate (p\n) at (0,\y);
+  }
+  % trimmer
+  \draw[wire] (pGND) -- (-5,0.6) -- (-5,1.6);
+  \draw[thick] (-5.2,1.6) rectangle (-4.8,3.0);
+  \draw[wire] (-5,3.0) -- (-5,3.6) -- (p3V3);
+  \draw[-{Stealth[length=2mm]},thick] (-4.3,2.3) -- (-4.75,2.3);
+  \draw[wire] (-4.3,2.3) -- (-3.6,2.3) -- (-3.6,2.6) -- (pGPIO34);
+  \node[align=right,anchor=east,font=\footnotesize] at (-5.3,2.3) {trimmer\\10\,k$\Omega$};
+  % LED e resistenza
+  \draw[wire] (pGPIO25) -- (-0.6,1.4);
+  \draw[thick] (-0.6,1.25) rectangle (-1.6,1.55);
+  \node[font=\footnotesize,above] at (-1.1,1.55) {220\,$\Omega$};
+  \draw[wire] (-1.6,1.4) -- (-2.4,1.4);
+  \draw[thick,fill=black!10] (-2.4,1.15) -- (-2.4,1.65) -- (-2.8,1.4) -- cycle;
+  \draw[thick] (-2.8,1.15) -- (-2.8,1.65);
+  \node[font=\footnotesize,above] at (-2.6,1.65) {LED};
+  \draw[wire] (-2.8,1.4) -- (-3.0,1.4) -- (-3.0,0.6);
+  \node[dot] at (-3.0,0.6) {};
+\end{tikzpicture}
+\caption{Schema di collegamento del sistema di acquisizione. Il trimmer è un
+partitore fra 3V3 e GND con il cursore su GPIO34 (ADC1); il LED è collegato a
+GPIO25 (DAC1) tramite la resistenza, con il catodo a GND.}
+\label{fig:collegamenti}
+\end{figure}
+
+\subsection{Il LED come indicatore della media}
+
+Per dare un riscontro immediato del comportamento del sistema, è stato
+aggiunto un \emph{feedback} visivo con un LED pilotato dall'ESP32. Il LED segue la
+\textbf{media mobile}, non l'ultimo campione: a uno scatto del trimmer cambia luminosità
+gradualmente, in circa 2\,s.
+
+Una modulazione PWM avrebbe permesso di rappresentare il valore come \emph{duty cycle}.
+In OpenPLC, però, l'uscita analogica \reg{QW0} dell'ESP32 è mappata direttamente
+sul DAC1, cioè su GPIO25: si è quindi usata questa uscita, che non richiede
+nessuna configurazione aggiuntiva.
+
+Questa scelta fornisce un segnale analogico proporzionale al valore
+elaborato dal PLC, ma ha alcune limitazioni. In particolare, la risoluzione
+del DAC è bassa (8 bit) e il comportamento del LED dipende dalla tensione
+di soglia di conduzione (circa 1,8\,V), sotto la quale il LED
+rimane spento. Di conseguenza, solo una parte dell'intervallo di uscita è
+effettivamente utilizzabile per la visualizzazione.
+
+Pur con questi limiti, il LED consente di osservare qualitativamente
+l'effetto del filtraggio sul segnale di ingresso. \textbf{I valori veri sono
+quelli letti via Modbus.}
+
+\clearpage
+% =====================================================================
+\section{Il programma in Structured Text}\label{sec:st}
+
+Il programma \texttt{main} del progetto \texttt{SmartSensor} è un solo
+\texttt{PROGRAM}, diviso in cinque sezioni eseguite in ordine a ogni ciclo:
+acquisizione, aggiornamento del buffer, media con massimo e minimo, deviazione
+standard, pubblicazione dei risultati. È la suddivisione logica chiesta dalla
+traccia, ottenuta con la struttura più semplice possibile: dividere il codice in
+più function block non avrebbe aggiunto nulla per un programma di questa
+dimensione.
+
+\subsection{Un campione ogni \texorpdfstring{100\,ms}{100 ms}}
+
+Il periodo di campionamento \textbf{coincide con l'intervallo del task}: il programma prende
+un campione a ogni ciclo, quindi un campione ogni 100\,ms. Non serve un timer
+\texttt{TON} nel codice, che darebbe lo stesso risultato con più istruzioni.
+
+La scelta di 100\,ms viene dal segnale. Un trimmer mosso a mano varia al massimo di
+qualche hertz, e 10 campioni al secondo bastano a seguirlo. Con 20 campioni la
+finestra della media dura 2\,s, abbastanza da vedere bene il filtro all'opera; con
+10\,ms durerebbe 0,2\,s, meno di una rotazione a mano.
+
+Prima di scrivere l'elaborazione l'acquisizione è stata verificata da sola, con un
+progetto minimo, \texttt{Acquisizione}, di due istruzioni: \var{Sample := AI\_Raw} e
+\var{Cycles := Cycles + 1}. Nel debugger dell'Editor \var{Sample} seguiva il
+trimmer e \var{Cycles} cresceva di circa 10 al secondo: ingresso e periodo erano
+quelli attesi.
+
+\subsection{Dai 12 bit dell'ADC alla scala 0--65520}\label{sec:scalatura}
+
+L'ADC dell'ESP32 lavora nativamente a 12 bit
+($0 \le x_{\text{ADC}} \le 4095$). In OpenPLC, però, il valore
+acquisito viene mappato su una variabile di tipo \texttt{UINT}, con una
+scalatura a 16 bit. Nel sorgente del firmware questa
+conversione avviene con una semplice moltiplicazione:
+\begin{lstlisting}[language=C,numbers=none,xleftmargin=0pt]
+*int_input[i] = (analogRead(pinMask_AIN[i]) * 16);
+\end{lstlisting}
+Poiché $16 = 2^4$, il valore a 12 bit viene traslato a sinistra di 4 bit,
+ottenendo $x_{\text{PLC}} = x_{\text{ADC}} \times 16$. Di conseguenza, il valore
+massimo raggiungibile non è $2^{16}-1 = 65535$, ma $4095 \times 16 = 65520$.
+
+Non si tratta dunque di una vera riscalatura proporzionale, ma di una
+semplice espansione binaria, che lascia sempre a zero i 4 bit meno significativi. La
+risoluzione effettiva del segnale resta quindi \textbf{quella originale a 12 bit}: un passo
+dell'ADC vale 16 unità della scala grezza.
+
+\subsection{Media mobile, deviazione standard, massimo e minimo}
+
+L'elaborazione del segnale usa un filtro a media mobile su una
+finestra di 20 campioni, realizzato con un \textbf{buffer circolare}. A ogni ciclo
+PLC il nuovo campione acquisito viene scritto nel buffer e sovrascrive il valore
+più vecchio: rispetto a far scorrere l'array, che richiederebbe 19 copie a ogni
+ciclo, basta una scrittura.
+
+A differenza della formulazione teorica, il numero di campioni usati varia nella
+fase iniziale: finché il buffer non è pieno, le statistiche si calcolano su
+\var{Count} campioni ($1 \le \var{Count} \le 20$).
+
+Con $N = \var{Count}$, la media e la deviazione standard campionaria sono calcolate
+come
+\[
+  \bar{x} = \frac{1}{N}\sum_{i=1}^{N} x_i,
+  \qquad
+  \sigma = \sqrt{\frac{1}{N-1}\sum_{i=1}^{N} \left(x_i - \bar{x}\right)^2},
+\]
+oltre a massimo e minimo della finestra. Si usa la \textbf{deviazione standard campionaria}, con
+divisore $N-1$: i 20 campioni della finestra sono solo una parte di un segnale che
+prosegue nel tempo, e servono a stimarne la variabilità. Dividendo per $N$ si
+otterrebbe un valore leggermente più basso: con la sequenza nota della prova T3 il
+risultato atteso è 5916 con $N-1$ e 5766 con $N$, e il PLC restituisce 5916. La
+deviazione standard viene calcolata solo quando sono disponibili almeno due campioni
+($N > 1$), evitando divisioni non valide; con un solo campione vale 0.
+
+Nell'implementazione, i dati acquisiti (\texttt{UINT}) vengono
+convertiti in \texttt{REAL} per il calcolo e poi riconvertiti
+in \texttt{UINT} per l'esportazione sui registri Modbus. Alcuni dettagli:
+\begin{itemize}
+  \item \textbf{somma in \texttt{REAL}}: vale al massimo
+    $20 \times 65520 = 1\,310\,400$, sotto $2^{24}$; fino a quel valore un
+    \texttt{REAL} a 32 bit rappresenta ogni intero in modo esatto, quindi la somma
+    non perde precisione;
+  \item \textbf{varianza in due passaggi}: prima la media, poi la somma degli scarti
+    al quadrato. La formula in un solo passaggio (media dei quadrati meno quadrato
+    della media) sottrae due numeri dell'ordine di $10^9$, ben oltre $2^{24}$: in
+    \texttt{REAL} la differenza perderebbe le cifre significative proprio quando il
+    segnale è fermo e $\sigma$ è piccola;
+  \item \textbf{ricalcolo completo} a ogni ciclo: con 20 elementi costa poco ed
+    evita gli errori che un aggiornamento incrementale accumulerebbe.
+\end{itemize}
+
+\subsection{Grandezze pubblicate}
+
+Il sistema pubblica via Modbus TCP \textbf{cinque grandezze}:
+\begin{itemize}
+  \item ultimo valore acquisito (\var{LastSample});
+  \item valore medio (\var{MeanValue});
+  \item deviazione standard (\var{StdDev});
+  \item massimo e minimo della finestra (\var{MaxValue}, \var{MinValue}).
+\end{itemize}
+
+I valori di media e deviazione standard, calcolati in virgola mobile,
+vengono convertiti in formato intero (\texttt{UINT}) prima della trasmissione,
+con una piccola perdita di precisione ma compatibili con i registri
+Modbus standard. \var{REAL\_TO\_UINT} arrotonda all'intero più vicino, quindi
+l'errore massimo è di 0,5 unità, un trentaduesimo del passo dell'ADC.
+
+Infine, per dare un riscontro immediato, la media viene copiata sull'uscita
+analogica (\var{Led\_OUT}), così da vedere direttamente l'andamento
+del segnale filtrato.
+
+\paragraph{La sequenza di prova.}
+La prova T3 richiede una sequenza di valori nota, impossibile da ottenere girando il
+trimmer a mano. Scrivendo \var{TestMode} $=1$ via Modbus, il programma prende i
+campioni dall'array \var{TestSeq} invece che dall'ADC. La sequenza contiene i valori
+da 1000 a 20000 a passi di 1000, in ordine sparso: il primo valore non è né il
+minimo né il massimo, così la prova verifica davvero il calcolo di massimo e minimo.
+
+\subsection{Listato del programma}\label{sec:codice}
+
+Il Listato~\ref{lst:st} riporta il programma così come viene caricato sulla scheda,
+con i commenti del sorgente.
+
+\lstinputlisting[language=ST,basicstyle=\ttfamily\scriptsize,caption={Programma \texttt{main} del progetto
+\texttt{SmartSensor}.},label={lst:st}]{../../plc/openplc-project/SmartSensor/pous/programs/main.st}
+
+\clearpage
+% =====================================================================
+\section{Accesso ai dati via Modbus TCP}\label{sec:modbus}
+
+OpenPLC espone le variabili del programma IEC 61131-3 come registri Modbus TCP,
+accessibili da un qualsiasi master esterno. Il server è attivo sulla
+porta 502, con indirizzo di slave 1.
+
+Nel caso in esame, le variabili da esportare sono collocate in \reg{MW}, la memoria
+interna del PLC: i valori calcolati non sono uscite fisiche, e metterli in
+\reg{QW} li avrebbe mescolati con il LED. Il server numera gli \emph{holding register}
+partendo dalle uscite \reg{QW} e proseguendo con le \reg{MW}; con una sola uscita
+analogica (\texttt{qwCount} $=1$) e sei variabili in memoria (\texttt{mwCount}
+$=6$), \reg{MW0} diventa HR1. La Tabella~\ref{tab:mappa} riporta la mappa completa.
+Questa mappatura consente di seguire in tempo reale il comportamento del sistema
+e di verificare il corretto funzionamento dell'algoritmo di elaborazione.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}cllll@{}}
+\toprule
+\textbf{HR} & \textbf{PLC} & \textbf{Variabile} & \textbf{Contenuto} & \textbf{Accesso} \\
+\midrule
+0 & \reg{QW0} & \var{Led\_OUT} & copia della media (LED) & R \\
+1 & \reg{MW0} & \var{LastSample} & ultimo campione, prima del filtro & R \\
+2 & \reg{MW1} & \var{MeanValue} & media mobile su 20 campioni & R \\
+3 & \reg{MW2} & \var{StdDev} & deviazione standard ($N-1$) & R \\
+4 & \reg{MW3} & \var{MaxValue} & massimo della finestra & R \\
+5 & \reg{MW4} & \var{MinValue} & minimo della finestra & R \\
+6 & \reg{MW5} & \var{TestMode} & 1 = sequenza di test, altro = ADC & R/W \\
+\bottomrule
+\end{tabular}
+\caption{Mappa dei registri Modbus TCP (slave 1, porta 502, indirizzi da 0).}
+\label{tab:mappa}
+\end{table}
+
+\subsection{Un registro per ogni valore}
+
+Ogni valore occupa un solo holding register, cioè un intero senza segno a 16 bit, e
+resta nella scala grezza 0..65520 (Sezione~\ref{sec:scalatura}): la conversione in
+volt la fa il client. Esportare direttamente i volt avrebbe richiesto un numero
+\texttt{REAL}, che occupa 32 bit e quindi due registri. Lo standard Modbus, però, non
+stabilisce in quale ordine trasmettere le due metà da 16 bit (\emph{word}): ogni
+dispositivo sceglie il proprio, e un client che si aspetta l'ordine opposto
+ricompone un numero sbagliato senza accorgersene. \textbf{Con un registro per valore il
+problema non si pone.}
+
+Il client legge HR1..HR6 con una sola richiesta FC03 e scrive \var{TestMode} con
+FC06. Gli altri registri sono in sola lettura per convenzione: il server accetterebbe
+una scrittura, ma il programma la sovrascrive al ciclo successivo. Al riavvio della
+scheda \var{TestMode} riparte da 0, quindi il sensore torna sempre sull'ADC.
+
+\subsection{Il client di acquisizione in Python}
+
+Per la verifica è stato scritto uno script Python, \texttt{client/client.py},
+basato sulla libreria \texttt{pymodbus}, che esegue il \emph{polling} continuo dei
+registri e mostra i dati in tempo reale, con eventuali
+conversioni. Rispetto a uno strumento di diagnostica generico, un programma
+proprio può anche eseguire da solo i confronti del collaudo e registrare i dati in
+CSV. Lo script prevede:
+\begin{itemize}
+  \item gestione automatica della connessione e riconnessione, ogni 3\,s;
+  \item controllo degli errori di comunicazione;
+  \item lettura periodica dei registri, a scadenze fisse come il task del PLC;
+  \item conversione del valore grezzo in tensione, con fondo scala 65520.
+\end{itemize}
+
+\begin{lstlisting}[language=Python,float=htbp,caption={Lettura dei registri e conversione in
+volt nel client (estratto, gestione degli errori semplificata).},label={lst:client}]
+FIRST_REGISTER = 1                     # HR1..HR6 = %MW0..5
+REGISTER_NAMES = ["last", "mean", "std", "max", "min", "test_mode"]
+FULL_SCALE_RAW = 65520                 # 4095 x 16
+FULL_SCALE_V = 3.3
+
+def safe_read(client):
+    rr = client.read_holding_registers(
+        address=FIRST_REGISTER, count=len(REGISTER_NAMES), device_id=DEVICE_ID)
+    if isinstance(rr, ModbusIOException) or rr.isError():
+        return None
+    return rr.registers
+
+def convert_to_voltage(raw_value):
+    return raw_value * FULL_SCALE_V / FULL_SCALE_RAW
+\end{lstlisting}
+
+Il Listato~\ref{lst:client} mostra la parte centrale. Il client ha quattro comandi:
+\texttt{monitor} legge ogni 100\,ms, stampa valori grezzi e volt e può registrare
+in CSV; \texttt{t3} e \texttt{t4} eseguono le prove omonime e ne valutano l'esito
+da soli, rimettendo \var{TestMode} a 0 anche se qualcosa va storto;
+\texttt{grafico} disegna una registrazione CSV.
+
+\clearpage
+% =====================================================================
+\section{Prove di collaudo}\label{sec:collaudo}
+
+Le prove si sono svolte dall'8 al 10 dicembre 2026, con \texttt{SmartSensor}
+caricato sull'ESP32 e il client su un PC della stessa rete. Procedure, tabelle
+complete, registrazioni CSV e grafici sono in \texttt{docs/collaudo/}; qui sono
+riportati i risultati principali.
+
+\subsection{T1 -- Acquisizione analogica}
+
+Nel \textbf{T1-B}, con tre livelli noti per costruzione, \var{LastSample} vale 0 a
+fine corsa basso, 29565 in media a metà corsa e 65520 a fine corsa alto. Nel
+\textbf{T1-A} tre livelli sono confrontati con il multimetro (portata 20\,V)
+collegato allo stesso punto (Tabella~\ref{tab:t1a}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Multimetro} & \textbf{\var{MeanValue}} &
+\textbf{\begin{tabular}[b]{@{}c@{}}Letto\\dal PLC\end{tabular}} & \textbf{Errore} &
+\textbf{\begin{tabular}[b]{@{}c@{}}Incertezza\\strumento\end{tabular}} & \textbf{Letture} \\
+\midrule
+0,49--0,50\,V & 7336 & 0,369\,V & $-0{,}126$\,V & $\pm 0{,}054$\,V & 85 \\
+1,64--1,65\,V & 30331 & 1,528\,V & $-0{,}117$\,V & $\pm 0{,}063$\,V & 86 \\
+2,49--2,50\,V & 47288 & 2,382\,V & $-0{,}113$\,V & $\pm 0{,}070$\,V & 87 \\
+\bottomrule
+\end{tabular}
+\caption{T1-A: tensione letta dal PLC (media di \var{MeanValue} a finestra piena)
+confrontata con il multimetro; errore rispetto al punto medio del display.}
+\label{tab:t1a}
+\end{table}
+
+\paragraph{Esito.} \textbf{Superata}, con un errore sistematico da dichiarare: a tutti e tre i
+livelli l'errore supera l'incertezza dello strumento, quindi viene
+dall'acquisizione. I tre punti stanno su una retta,
+$\text{letto} \approx 1{,}006 \times \text{misurato} - 0{,}128\,\text{V}$, cioè uno
+scostamento costante di circa $-0{,}13$\,V. Agli estremi la caratteristica si stacca
+dalla retta: sotto circa 0,13\,V l'ADC legge 0, e satura prima di 3,3\,V.
+
+\subsection{T2 -- Filtro a media mobile}
+
+Il trimmer è stato ruotato di colpo da fine corsa basso a fine corsa alto e, dopo
+circa 20\,s, riportato in basso (Figura~\ref{fig:t2}). Con un gradino la media deve
+salire a rampa, di $65520/20 = 3276$ grezzi\footnote{«Grezzi» indica i valori nella scala
+del PLC, da 0 a 65520 (Sezione~\ref{sec:scalatura}), prima della conversione in volt.
+Un'unità vale $3{,}3/65520 \approx 0{,}05$\,mV; un passo dell'ADC, cioè 16 unità,
+circa 0,8\,mV.} per ciclo, e raggiungere il nuovo
+livello 1,9\,s dopo il primo campione nuovo. Il ritardo misurato è stato di 1,95\,s
+in salita e 1,89\,s in discesa, entro la risoluzione del client (circa 0,1\,s).
+Nei tratti costanti la deviazione standard vale 0; massimo e minimo confermano che
+la finestra scorre. L'effetto di livellamento si legge nel T1-B: a metà corsa
+\var{LastSample} varia di 1184 grezzi, \var{MeanValue} di 83.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{t2.png}
+\caption{T2: gradino in salita e in discesa. In alto ultimo campione, media mobile e
+fascia fra minimo e massimo della finestra; in basso la deviazione standard.}
+\label{fig:t2}
+\end{figure}
+
+\subsection{T3 -- Calcolo statistico con una sequenza nota}
+
+Il comando \texttt{t3} scrive \var{TestMode} $=1$, attende 3\,s, legge 5 volte a
+0,5\,s di distanza e confronta i valori con quelli calcolati in Python in doppia
+precisione (Tabella~\ref{tab:t3}).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Grandezza} & \textbf{Atteso} & \textbf{Letto (5 letture su 5)} & \textbf{Scarto} \\
+\midrule
+Media & 10500,00 & 10500 & 0 \\
+Deviazione standard ($N-1$) & 5916,08 & 5916 & $-0{,}08$ \\
+Massimo & 20000 & 20000 & 0 \\
+Minimo & 1000 & 1000 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{T3: risultati del PLC confrontati con i valori teorici.}
+\label{tab:t3}
+\end{table}
+
+\paragraph{Esito.} \textbf{Superata}. Lo scarto della deviazione standard è dovuto solo
+all'arrotondamento all'intero, e il valore 5916 conferma il divisore $N-1$ (con $N$
+sarebbe stato 5766). Fra una lettura e l'altra \var{LastSample} cambia mentre le
+statistiche restano identiche: il buffer circolare sostituisce un campione per volta
+senza perderne.
+
+\subsection{T4 -- Comunicazione Modbus TCP}
+
+Il comando \texttt{t4} legge con il trimmer a fine corsa alto (valori attesi 65520 e
+deviazione standard 0), passa alla sequenza di test leggendo ogni 100\,ms per 20\,s,
+poi torna all'ADC e ripete la prima lettura.
+
+\paragraph{Esito.} \textbf{Superata}. Tutti i registri hanno il valore atteso, 65520 arriva
+come intero senza segno e ogni statistica arriva nel proprio registro. Le 198
+letture con la sequenza sono tutte corrette, e contando i cicli dalla posizione di
+\var{LastSample} nella sequenza risultano 199 cicli in 19,920\,s: 100,10\,ms in
+media, lo 0,1\,\% sopra il nominale.
+
+\subsection{T5 -- Funzionamento integrato}
+
+L'ultima prova percorre tutta la catena in una sola sessione: trimmer fermo, rotazione
+lenta fino a fine corsa alto in circa 17\,s, rotazione rapida verso metà corsa, con
+il multimetro collegato (Figura~\ref{fig:t5}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{t5.png}
+\caption{T5: registrazione dell'intera catena, dal trimmer al client.}
+\label{fig:t5}
+\end{figure}
+
+\paragraph{Esito.} \textbf{Superata}, con l'errore sistematico già dichiarato nel T1-A. Il
+client ha letto 9,9 volte al secondo senza errori di comunicazione. Durante la
+rotazione lenta \var{MeanValue} segue \var{LastSample} con 0,6--1,0\,s di ritardo
+(atteso 0,95\,s, il centro della finestra). Nel tratto fermo il multimetro segnava
+1,66--1,67\,V e il PLC 1,550\,V; la retta del T1-A prevedeva 1,547\,V.
+
+\clearpage
+% =====================================================================
+\section{Risultati e considerazioni finali}\label{sec:conclusioni}
+
+Il progetto ha mostrato che è possibile realizzare uno Smart Sensor su un Soft
+PLC in esecuzione su un microcontrollore a basso costo come l'ESP32, con
+l'ambiente OpenPLC e il protocollo Modbus TCP per la comunicazione con sistemi
+esterni.
+
+L'analisi del sistema ha evidenziato come la catena di elaborazione -- acquisizione
+analogica, filtraggio digitale a media mobile e calcolo degli indici statistici --
+permetta di ottenere valori più stabili e rappresentativi rispetto al dato grezzo
+dell'ADC.
+
+L'architettura software, basata su ciclo di scansione e \emph{scheduler} cooperativo, ha
+permesso di integrare logica di controllo e comunicazione Modbus, mantenendo
+un comportamento coerente con il modello dei PLC industriali, pur con i
+limiti tipici di un sistema \emph{embedded} non \emph{real-time}.
+
+Infine, il client Python e le cinque prove di collaudo hanno consentito di verificare in
+modo rapido e affidabile il corretto funzionamento del sistema e la coerenza dei
+dati pubblicati: \textbf{il calcolo è esatto} entro l'arrotondamento dei registri (T3) e la
+tempistica è rispettata (T2, T4).
+
+\paragraph{Limiti del prototipo.}
+\begin{itemize}
+  \item \textbf{Accuratezza della misura}: l'ADC non è tarato e legge circa
+    0,12\,V in meno della tensione reale (T1-A); sotto 0,13\,V restituisce 0 e
+    satura prima di 3,3\,V. L'elaborazione invece è esatta (T3): \textbf{l'errore nasce
+    tutto nell'acquisizione}.
+  \item \textbf{Tempo reale}: in media il ciclo dura 100,1\,ms (T4), ma OpenPLC
+    sull'ESP32 non garantisce la durata del singolo ciclo, e la sua variabilità non
+    è stata misurata.
+  \item \textbf{Sicurezza}: Modbus TCP non prevede autenticazione, quindi chiunque
+    sia sulla stessa rete può leggere i registri e scrivere \var{TestMode}.
+\end{itemize}
+
+\paragraph{Possibili estensioni.}
+\begin{itemize}
+  \item \textbf{Taratura}: correggere le letture con una retta ricavata da due
+    tensioni note, come quella del T1-A, nel programma o nel client.
+  \item \textbf{Misura del ciclo}: far commutare un'uscita digitale a ogni ciclo e
+    osservarla con un oscilloscopio, per misurare quanto varia la durata del
+    singolo ciclo.
+\end{itemize}
+
+\end{document}
