@@ -592,6 +592,24 @@ END_IF;
 \end{frame}
 
 % 12
+\begin{frame}{Interfaccia SCADA}{Estensione}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\immagine{0.93\linewidth}{scada.png}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item Comando \texttt{scada} del client, in sola lettura
+  \item Ultimi 30\,s: campione, media mobile, fascia min--max e dev.\ std.
+  \item Aggiornata ogni 0,25\,s
+  \item Distacco del PLC segnalato in circa 4\,s, riconnessione automatica
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% 13
 {\setbeamertemplate{footline}{%
   \hfill{\fontsize{6.5}{7}\selectfont\color{viola}%
     \insertframenumber\,\textcolor{grigio}{/\,\inserttotalframenumber}}%

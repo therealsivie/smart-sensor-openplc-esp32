@@ -803,6 +803,13 @@ tempistica è rispettata (T2, T4).
     sia sulla stessa rete può leggere i registri e scrivere \var{TestMode}.
 \end{itemize}
 
+\paragraph{Estensione realizzata.}
+Al client è stato aggiunto un quinto comando, \texttt{scada}: una semplice interfaccia
+SCADA che mostra in tempo reale gli ultimi 30\,s di campione, media mobile, fascia
+min--max e deviazione standard, aggiornati ogni 0,25\,s, insieme allo stato della
+connessione. Provata sull'ESP32, segnala la perdita del collegamento entro circa 4\,s e
+si riconnette da sola.
+
 \paragraph{Possibili estensioni.}
 \begin{itemize}
   \item \textbf{Taratura}: correggere le letture con una retta ricavata da due
