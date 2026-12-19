@@ -104,11 +104,15 @@ PLOT_STYLE = {
 }
 
 
-def connect_modbus(ip):
-    """Si connette al PLC, riprovando finché non risponde."""
+def connect_modbus(ip, retries=3):
+    """Si connette al PLC, riprovando finché non risponde.
+
+    retries: quante volte pymodbus ripete una richiesta rimasta senza risposta, con
+    3 s di attesa ogni volta; 3 è il suo valore predefinito.
+    """
     while True:
         try:
-            client = ModbusTcpClient(ip, port=PORT)
+            client = ModbusTcpClient(ip, port=PORT, retries=retries)
             if client.connect():
                 print(f"[OK] Connesso al PLC {ip}:{PORT}")
                 return client
@@ -495,7 +499,9 @@ def grafico(csv_path, png_path=None):
         top.plot(t, volts["last"], color=COLOR_LAST, linewidth=0.75, label="ultimo campione")
         top.plot(t, volts["mean"], color=COLOR_MEAN, linewidth=1.5, label="media mobile")
         # Tutto il campo dell'ADC: i grafici delle varie prove restano confrontabili.
-        top.set_ylim(0, FULL_SCALE_V)
+        # Il margine tiene visibili le linee a fine corsa, che altrimenti cadrebbero
+        # sul bordo.
+        top.set_ylim(-0.1, FULL_SCALE_V + 0.1)
         top.set_ylabel("tensione [V]")
         # Legenda in riga sopra il pannello: non copre mai i dati.
         top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=3, borderaxespad=0)
@@ -527,7 +533,10 @@ def scada(ip):
 
     client = None
     try:
-        client = connect_modbus(ip)
+        # Nessuna ripetizione: con le 3 predefinite una lettura senza risposta terrebbe
+        # ferma la finestra 4 × 3 s = 12 s prima di segnalare la perdita. Qui il nuovo
+        # tentativo è già la lettura successiva, 0,25 s dopo.
+        client = connect_modbus(ip, retries=0)
         with matplotlib.rc_context(PLOT_STYLE):
             fig = plt.figure(num=f"Smart Sensor - SCADA ({ip})", figsize=(9, 6),
                              layout="constrained")
@@ -542,7 +551,9 @@ def scada(ip):
             (line_mean,) = top.plot([], [], color=COLOR_MEAN, linewidth=1.5,
                                     label="media mobile")
             top.set_xlim(0, SCADA_WINDOW)
-            top.set_ylim(0, FULL_SCALE_V)
+            # Un po' di margine: a fine corsa il segnale vale proprio 0 o 3,3 V e le
+            # linee, sovrapposte al bordo, sparirebbero.
+            top.set_ylim(-0.1, FULL_SCALE_V + 0.1)
             top.set_ylabel("tensione [V]")
             top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=3, borderaxespad=0)
 
