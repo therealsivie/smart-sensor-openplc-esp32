@@ -140,6 +140,7 @@ I comandi si lanciano dalla radice con `.venv\Scripts\python client\client.py`:
 | `t3 <ip>` | Porta `TestMode` a 1, attende che la finestra contenga la sequenza nota, confronta i valori e rimette `TestMode` a 0 anche in caso di errore | Media 10500, deviazione standard 5916, max 20000, min 1000, con scarto massimo di 1; codice di uscita 0 |
 | `t4 <ip>` | Con il trimmer a fine corsa alto, verifica i registri a riposo, con la sequenza di test e di nuovo a riposo; misura il periodo di campionamento | Valori attesi in ogni fase, periodo di 100 ms ± 1%; codice di uscita 0 |
 | `grafico file.csv [--png file.png]` | Disegna un CSV di `monitor`: volt con la fascia min-max e deviazione standard | Un PNG con lo stesso nome del CSV, se `--png` manca |
+| `scada <ip>` | Interfaccia SCADA: finestra con gli ultimi 30 s di campione, media, fascia min-max e deviazione standard, aggiornata ogni 0,25 s, e lo stato della connessione. Solo lettura | Il grafico segue il trimmer; staccando il PLC lo stato diventa rosso e, al ritorno, si riconnette da solo |
 
 Procedure, esiti ed evidenze delle prove T1-T5 sono in
 [`docs/collaudo/collaudo.md`](docs/collaudo/collaudo.md).

@@ -10,14 +10,17 @@ Uso:
     python client/client.py t3 <ip>
     python client/client.py t4 <ip>
     python client/client.py grafico <file.csv> [--png file.png]
+    python client/client.py scada <ip>
 """
 
 import argparse
 import csv
+import math
 import socket
 import statistics
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 from pymodbus.client import ModbusTcpClient
@@ -71,6 +74,17 @@ COLOR_LAST = "#257de0"  # blu
 COLOR_MEAN = "#f47230"  # arancione
 COLOR_BAND = "#00b894"  # acqua
 COLOR_STD = "#f2a600"   # giallo
+# Stato della connessione nella finestra SCADA: verde e rosso, sempre con la scritta.
+COLOR_OK = "#1a7f37"
+COLOR_LOST = "#cf222e"
+# Secondi visibili nella finestra SCADA: un gradino del T2 (2 s) e il tempo di
+# girare il trimmer avanti e indietro qualche volta.
+SCADA_WINDOW = 30
+# Periodo di lettura e ridisegno dello SCADA. Ridisegnare la finestra costa circa
+# 100 ms su un portatile, quindi i 100 ms di monitor non ci stanno; 0,25 s danno
+# otto punti sulla rampa di 2 s del T2, e uno SCADA rinfresca di solito ogni
+# 0,5-1 s. Il campionamento resta quello del PLC: questo è solo il ritmo del video.
+SCADA_INTERVAL = 0.25
 # Griglia e assi chiari e sottili, così in primo piano restano i dati.
 PLOT_STYLE = {
     "font.family": "sans-serif",
@@ -497,6 +511,134 @@ def grafico(csv_path, png_path=None):
     return True
 
 
+def scada(ip):
+    """Interfaccia SCADA minima: i registri del PLC in un grafico che si aggiorna da solo.
+
+    È lo stesso schema di uno SCADA: polling ciclico dei registri (acquisizione) e
+    pagina che li mostra (HMI), con lo stato della comunicazione sempre in vista.
+    Legge come monitor, una richiesta per tutti i registri ogni SCADA_INTERVAL, e
+    disegna come grafico, con gli stessi pannelli e colori, sugli ultimi
+    SCADA_WINDOW secondi. Solo visualizzazione: non scrive TestMode, quindi chiudere
+    la finestra non lascia mai il PLC in uno stato diverso da come lo si è trovato.
+    """
+    # pyplot, a differenza di Figure, apre la finestra e ne gestisce gli eventi.
+    import matplotlib
+    import matplotlib.pyplot as plt
+
+    client = None
+    try:
+        client = connect_modbus(ip)
+        with matplotlib.rc_context(PLOT_STYLE):
+            fig = plt.figure(num=f"Smart Sensor - SCADA ({ip})", figsize=(9, 6),
+                             layout="constrained")
+            top, bottom = fig.subplots(2, 1, sharex=True, height_ratios=[3, 1])
+
+            # Il riempimento si ridisegna a ogni lettura; questo iniziale, vuoto, serve
+            # solo a dare la voce alla legenda.
+            band = top.fill_between([], [], [], color=COLOR_BAND, alpha=0.15,
+                                    linewidth=0, label="min-max della finestra")
+            (line_last,) = top.plot([], [], color=COLOR_LAST, linewidth=0.75,
+                                    label="ultimo campione")
+            (line_mean,) = top.plot([], [], color=COLOR_MEAN, linewidth=1.5,
+                                    label="media mobile")
+            top.set_xlim(0, SCADA_WINDOW)
+            top.set_ylim(0, FULL_SCALE_V)
+            top.set_ylabel("tensione [V]")
+            top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=3, borderaxespad=0)
+
+            (line_std,) = bottom.plot([], [], color=COLOR_STD, linewidth=1.5)
+            bottom.set_ylabel("dev. std [V]")
+            bottom.set_xlabel("tempo [s]")
+            # Tre decimali fissi: le etichette non cambiano larghezza quando cambia la
+            # scala, e il layout congelato più sotto resta giusto.
+            bottom.yaxis.set_major_formatter("{x:.3f}")
+
+            # Titolo e riga in fondo nascono qui con un testo provvisorio, così il primo
+            # layout lascia loro lo spazio; nel ciclo cambia solo il testo.
+            status_text = fig.suptitle("● connessione in corso", x=0.01, ha="left")
+            # Monospaziato: le cifre hanno tutte la stessa larghezza e la riga non balla.
+            values_text = fig.supxlabel("in attesa della prima lettura", x=0.01, ha="left",
+                                        family="monospace")
+            plt.pause(0.001)
+            # Il layout costa quanto il resto del disegno: lo si calcola una volta e poi
+            # si congela, tanto le dimensioni degli elementi non cambiano più.
+            fig.set_layout_engine("none")
+
+            history = deque()  # (t, last, mean, std, max, min) in volt
+            t0 = next_read = time.monotonic()
+            retry_at = t0
+            while plt.fignum_exists(fig.number):
+                now = time.monotonic()
+                t = now - t0
+                values = None
+                if client.connected:
+                    values = safe_read(client)
+                    if values is None:
+                        client.close()
+                        retry_at = now + RECONNECT_INTERVAL
+                        # Un punto vuoto interrompe le linee: alla riconnessione non le
+                        # unisce un segmento che farebbe passare per misurati valori
+                        # che nessuno ha letto.
+                        history.append((t, *[float("nan")] * 5))
+                        # Valori vecchi lasciati in vista sembrerebbero attuali.
+                        values_text.set_text("nessun valore: connessione persa")
+                elif now >= retry_at:
+                    # Un tentativo per volta, non il ciclo di connect_modbus, che
+                    # bloccherebbe la finestra finché il PLC non torna.
+                    client.connect()
+                    retry_at = time.monotonic() + RECONNECT_INTERVAL
+
+                if values is not None:
+                    last, mean, std, max_value, min_value, test_mode = values
+                    history.append((t, *map(convert_to_voltage, values[:5])))
+                    values_text.set_text(
+                        f"Campione {convert_to_voltage(last):.3f} V   "
+                        f"Media {convert_to_voltage(mean):.3f} V   "
+                        f"Dev.std {convert_to_voltage(std):.3f} V   "
+                        f"Max {convert_to_voltage(max_value):.3f} V   "
+                        f"Min {convert_to_voltage(min_value):.3f} V   "
+                        f"TestMode {test_mode}"
+                    )
+                while history and history[0][0] < t - SCADA_WINDOW:
+                    history.popleft()
+
+                # Lo stato si scrive anche a parole, non solo con il colore.
+                if client.connected:
+                    status_text.set_text(f"● connesso a {ip}:{PORT}")
+                    status_text.set_color(COLOR_OK)
+                else:
+                    status_text.set_text(f"● connessione persa con {ip}:{PORT}: riprovo")
+                    status_text.set_color(COLOR_LOST)
+
+                if history:
+                    ts, lasts, means, stds, maxs, mins = zip(*history)
+                    band.remove()
+                    band = top.fill_between(ts, mins, maxs, color=COLOR_BAND, alpha=0.15,
+                                            linewidth=0)
+                    line_last.set_data(ts, lasts)
+                    line_mean.set_data(ts, means)
+                    line_std.set_data(ts, stds)
+                    # Scala che segue il dato, ma mai sotto 10 mV: con il segnale
+                    # fermo il rumore riempirebbe tutto il pannello.
+                    std_max = max((s for s in stds if not math.isnan(s)), default=0)
+                    bottom.set_ylim(0, max(std_max * 1.2, 0.01))
+                # La finestra scorre anche senza dati: un buco mostra che le letture
+                # si sono fermate.
+                top.set_xlim(max(0, t - SCADA_WINDOW), max(SCADA_WINDOW, t))
+
+                # Cadenza fissa come in monitor; pause ridisegna e gestisce la finestra
+                # mentre aspetta.
+                next_read = max(next_read + SCADA_INTERVAL, time.monotonic())
+                plt.pause(max(next_read - time.monotonic(), 0.001))
+
+    except KeyboardInterrupt:
+        print("\nInterrotto (Ctrl+C)")
+
+    finally:
+        if client:
+            client.close()
+
+
 def main():
     # Un sottocomando per ogni uso del client, ciascuno con i suoi argomenti.
     parser = argparse.ArgumentParser(description="Client Modbus TCP dello Smart Sensor")
@@ -526,6 +668,11 @@ def main():
         "--png", help="file PNG da creare (predefinito: stesso nome del CSV)"
     )
 
+    scada_parser = commands.add_parser(
+        "scada", help="interfaccia SCADA: grafico dei registri aggiornato in tempo reale"
+    )
+    scada_parser.add_argument("ip", help="indirizzo IP del PLC")
+
     args = parser.parse_args()
     if args.command == "monitor":
         monitor(args.ip, args.csv)
@@ -536,6 +683,8 @@ def main():
         sys.exit(0 if t4(args.ip) else 1)
     elif args.command == "grafico":
         sys.exit(0 if grafico(args.csv, args.png) else 1)
+    elif args.command == "scada":
+        scada(args.ip)
 
 
 if __name__ == "__main__":
